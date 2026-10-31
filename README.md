@@ -32,8 +32,11 @@ wipes your likes and playlists.
   or says why it cannot be saved. Files go to `Music/Seitify` and `Movies/Seitify`.
 - **Library** has songs, videos, albums, artists, folders and playlists.
   Videos play as audio only.
-- **Now playing** has lyrics, the queue, speed, a sleep timer and an equalizer.
-- **Settings** sets streaming quality separately for Wi-Fi and mobile data.
+- **Now playing** has lyrics, the queue, speed, a sleep timer and an equalizer. Tap or swipe up
+  on the mini player to open it, and pull it down to close it. Swipe the album sleeve, or the
+  mini player, sideways to change the song.
+- **Settings** sets light, dark or system theme, and streaming quality separately for Wi-Fi and
+  mobile data.
 
 | Quality | Bitrate | Data per hour |
 | --- | --- | --- |
@@ -61,6 +64,8 @@ depend on this.
 - `android/.../Engine.kt` wraps yt-dlp, which runs as a real process on the phone.
 - `android/.../DownloadService.kt` keeps downloads running after you leave the app.
 - `android/.../Bridge.kt` is everything Dart can call.
+- `lib/ui/theme.dart` holds every colour for both themes, and `motion.dart` the shared animation.
+- `lib/ui/now_playing.dart` is the player, and `record.dart` the sleeve and spinning record.
 
 Things that are easy to break:
 
@@ -75,6 +80,16 @@ Things that are easy to break:
   fall back by themselves, and `online.dart` waits out `available_at`.
 - A download starts from the details the link check fetched (`--load-info-json`), so
   nothing is read twice.
+
+- Colours come from `context.colors`, never from constants, so that they fade when the theme
+  changes. `test/theme_test.dart` checks that both palettes stay readable.
+- Do not use `SweepGradient`. It crashed the Android emulator's graphics outright, taking the
+  whole emulator down with no log, so it could not be proven safe on phones either.
+- The wave on the seek bar is drawn from the track's id. It is decoration, not the real audio.
+
+`test/ui_test.dart` drives the real screens and gestures. To review the design, set
+`SEITIFY_SHOTS` to a folder and run it with `--update-goldens`, and every screen is saved there
+as a PNG in both themes.
 
 The logo source is in `branding/`. The fonts are Bricolage Grotesque and Figtree, both
 under the SIL Open Font License, with the licenses in `assets/fonts/`.

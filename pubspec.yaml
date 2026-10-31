@@ -1,7 +1,7 @@
 name: seitify
 description: "A personal, ad-free music player for local files, YouTube and any video link."
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ^3.10.4

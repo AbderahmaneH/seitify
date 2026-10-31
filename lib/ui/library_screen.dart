@@ -5,7 +5,9 @@ import '../audio/handler.dart';
 import '../model/library.dart';
 import '../model/store.dart';
 import '../model/track.dart';
+import 'motion.dart';
 import 'playlist_screen.dart';
+import 'record.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -18,6 +20,7 @@ class LibraryScreen extends StatelessWidget {
     return DefaultTabController(
       length: 6,
       child: Scaffold(
+        backgroundColor: Colors.transparent,
         body: SafeArea(
           bottom: false,
           child: Column(
@@ -67,10 +70,10 @@ class LibraryScreen extends StatelessWidget {
   }
 }
 
-void _openGroup(BuildContext context, TrackGroup group) => Navigator.push(
+void _openGroup(BuildContext context, TrackGroup group, {String? heroTag}) => Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => TrackListScreen(title: group.name, tracks: group.tracks),
+        builder: (_) => TrackListScreen(title: group.name, tracks: group.tracks, heroTag: heroTag),
       ),
     );
 
@@ -105,6 +108,7 @@ class _Files extends StatefulWidget {
 
 class _FilesState extends State<_Files> with AutomaticKeepAliveClientMixin {
   var _sort = _Sort.recent;
+  final _opened = DateTime.now();
 
   @override
   bool get wantKeepAlive => true;
@@ -148,7 +152,7 @@ class _FilesState extends State<_Files> with AutomaticKeepAliveClientMixin {
                     return PlayAllBar(
                       tracks,
                       trailing: PopupMenuButton<_Sort>(
-                        icon: const Icon(Icons.sort_rounded, color: Palette.muted),
+                        icon: Icon(Icons.sort_rounded, color: context.colors.muted),
                         tooltip: 'Sort',
                         onSelected: (s) => setState(() => _sort = s),
                         itemBuilder: (_) => const [
@@ -159,9 +163,13 @@ class _FilesState extends State<_Files> with AutomaticKeepAliveClientMixin {
                       ),
                     );
                   }
-                  return TrackTile(
-                    track: tracks[i - 1],
-                    onTap: () => handler.playTracks(tracks, index: i - 1),
+                  return Reveal(
+                    index: i,
+                    since: _opened,
+                    child: TrackTile(
+                      track: tracks[i - 1],
+                      onTap: () => handler.playTracks(tracks, index: i - 1),
+                    ),
                   );
                 },
               ),
@@ -170,53 +178,67 @@ class _FilesState extends State<_Files> with AutomaticKeepAliveClientMixin {
   }
 }
 
+/// Albums are shown as sleeves with their records peeking out, and fly into the album screen.
 class _Albums extends StatelessWidget {
   const _Albums({required this.groups});
 
   static const _columns = 2;
-  static const _gap = 14.0;
+  static const _gap = 16.0;
   static const _textHeight = 52.0;
+  static const _peek = 0.1;
 
   final List<TrackGroup> groups;
 
   @override
-  Widget build(BuildContext context) => _PermissionGate(
-        child: groups.isEmpty
-            ? const EmptyState(icon: Icons.album_rounded, text: 'Nothing here yet')
-            : LayoutBuilder(
-                builder: (context, box) {
-                  final side = (box.maxWidth - 40 - _gap * (_columns - 1)) / _columns;
-                  return GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: _columns,
-                      crossAxisSpacing: _gap,
-                      mainAxisSpacing: 16,
-                      mainAxisExtent: side + _textHeight,
-                    ),
-                    itemCount: groups.length,
-                    itemBuilder: (context, i) {
-                      final group = groups[i];
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => _openGroup(context, group),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            TrackArt(group.tracks.first, size: side, radius: 10),
-                            const SizedBox(height: 8),
-                            Text(group.name,
-                                maxLines: 1, overflow: TextOverflow.ellipsis, style: Styles.rowTitle),
-                            Text(group.subtitle,
-                                maxLines: 1, overflow: TextOverflow.ellipsis, style: Styles.rowDetail),
-                          ],
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-      );
+  Widget build(BuildContext context) {
+    final styles = context.styles;
+    return _PermissionGate(
+      child: groups.isEmpty
+          ? const EmptyState(icon: Icons.album_rounded, text: 'Nothing here yet')
+          : LayoutBuilder(
+              builder: (context, box) {
+                final width = (box.maxWidth - 40 - _gap * (_columns - 1)) / _columns;
+                final height = width / (1 + _peek);
+                return GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: _columns,
+                    crossAxisSpacing: _gap,
+                    mainAxisSpacing: 16,
+                    mainAxisExtent: height + _textHeight,
+                  ),
+                  itemCount: groups.length,
+                  itemBuilder: (context, i) {
+                    final group = groups[i];
+                    final tag = coverTag(group.name);
+                    return Pressable(
+                      onTap: () => _openGroup(context, group, heroTag: tag),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Hero(
+                            tag: tag,
+                            child: SizedBox(
+                              width: width,
+                              child: FittedBox(
+                                child: SleevedCover(track: group.tracks.first, size: width),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(group.name,
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.rowTitle),
+                          Text(group.subtitle,
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.rowDetail),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+    );
+  }
 }
 
 class _Groups extends StatelessWidget {
@@ -253,6 +275,7 @@ class _Playlists extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<Store>();
+    final c = context.colors;
     return ListView(
       padding: const EdgeInsets.only(top: 4, bottom: 16),
       children: [
@@ -269,13 +292,13 @@ class _Playlists extends StatelessWidget {
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(
-                    color: Palette.raised,
+                    color: c.raised,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(Icons.add_rounded, color: Palette.accent),
+                  child: Icon(Icons.add_rounded, color: c.accent),
                 ),
                 const SizedBox(width: 14),
-                const Text('New playlist', style: Styles.rowTitle),
+                Text('New playlist', style: context.styles.rowTitle),
               ],
             ),
           ),

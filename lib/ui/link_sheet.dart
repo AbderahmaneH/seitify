@@ -7,6 +7,7 @@ import '../model/track.dart';
 import '../native.dart';
 import '../net/formats.dart';
 import '../net/online.dart';
+import 'motion.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -61,39 +62,47 @@ class _LinkSheetState extends State<_LinkSheet> {
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: height * 0.82),
-        child: FutureBuilder(
-          future: _info,
-          builder: (context, snap) {
-            if (snap.hasError) return _failed(errorText(snap.error!));
-            final info = snap.data;
-            if (info == null) return const _Checking();
-            return _Result(
-              info: info,
-              body: info.blocked == null ? _choices(info) : _blocked(info),
-            );
-          },
+        child: AnimatedSize(
+          duration: Motion.medium,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.bottomCenter,
+          child: FutureBuilder(
+            future: _info,
+            builder: (context, snap) {
+              if (snap.hasError) return _failed(errorText(snap.error!));
+              final info = snap.data;
+              if (info == null) return const _Checking();
+              return _Result(
+                info: info,
+                body: info.blocked == null ? _choices(info) : _blocked(info),
+              );
+            },
+          ),
         ),
       ),
     );
   }
 
-  Widget _failed(String reason) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('This link cannot be saved', style: Styles.section),
-            const SizedBox(height: 6),
-            Text(reason, style: Styles.rowDetail.copyWith(height: 1.4)),
-            const SizedBox(height: 18),
-            OutlinedButton(
-              onPressed: () => setState(() => _info = context.read<Online>().inspect(widget.url)),
-              child: const Text('Try again'),
-            ),
-          ],
-        ),
-      );
+  Widget _failed(String reason) {
+    final styles = context.styles;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('This link cannot be saved', style: styles.section),
+          const SizedBox(height: 6),
+          Text(reason, style: styles.note),
+          const SizedBox(height: 18),
+          OutlinedButton(
+            onPressed: () => setState(() => _info = context.read<Online>().inspect(widget.url)),
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _blocked(LinkInfo info) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -137,15 +146,23 @@ class _LinkSheetState extends State<_LinkSheet> {
         if (format.note.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Text(format.note, style: Styles.rowDetail),
+            child: Text(format.note, style: context.styles.rowDetail),
           ),
         const SizedBox(height: 12),
-        for (final (i, o) in format.options.indexed)
-          _QualityRow(
-            option: o,
-            selected: i == selected,
-            onTap: () => setState(() => _option = i),
+        AnimatedSwitcher(
+          duration: Motion.quick,
+          child: Column(
+            key: ValueKey(format.name),
+            children: [
+              for (final (i, o) in format.options.indexed)
+                _QualityRow(
+                  option: o,
+                  selected: i == selected,
+                  onTap: () => setState(() => _option = i),
+                ),
+            ],
           ),
+        ),
         if (info.inPlaylist)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -156,7 +173,11 @@ class _LinkSheetState extends State<_LinkSheet> {
         const SizedBox(height: 14),
         FilledButton(
           onPressed: () => _save(info, option),
-          child: Text(_saveLabel(format, option)),
+          child: SwapText(
+            _saveLabel(format, option),
+            alignment: Alignment.center,
+            style: const TextStyle(fontFamily: Fonts.text, fontSize: 15, fontWeight: FontWeight.w700),
+          ),
         ),
         if (!info.isPlaylist) _playButton(info),
       ],
@@ -174,7 +195,7 @@ class _LinkSheetState extends State<_LinkSheet> {
           context.read<SeitifyHandler>().playTracks([info.track]);
           Navigator.pop(context);
         },
-        style: TextButton.styleFrom(foregroundColor: Palette.muted),
+        style: TextButton.styleFrom(foregroundColor: context.colors.muted),
         child: const Text('Just play it, audio only'),
       );
 }
@@ -183,20 +204,23 @@ class _Checking extends StatelessWidget {
   const _Checking();
 
   @override
-  Widget build(BuildContext context) => const Padding(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Checking this link', style: Styles.section),
-            SizedBox(height: 6),
-            Text('Finding out what it can be saved as', style: Styles.rowDetail),
-            SizedBox(height: 18),
-            LinearProgressIndicator(minHeight: 3, borderRadius: BorderRadius.all(Radius.circular(2))),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final styles = context.styles;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Checking this link', style: styles.section),
+          const SizedBox(height: 6),
+          Text('Finding out what it can be saved as', style: styles.rowDetail),
+          const SizedBox(height: 18),
+          const LinearProgressIndicator(minHeight: 3, borderRadius: BorderRadius.all(Radius.circular(2))),
+        ],
+      ),
+    );
+  }
 }
 
 class _Result extends StatelessWidget {
@@ -207,6 +231,7 @@ class _Result extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final styles = context.styles;
     final track = info.track;
     final detail = [
       if (track.artist.isNotEmpty) track.artist,
@@ -229,10 +254,10 @@ class _Result extends StatelessWidget {
                     Text(track.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Styles.rowTitle.copyWith(fontSize: 16, height: 1.25)),
+                        style: styles.rowTitle.copyWith(fontSize: 16, height: 1.25)),
                     if (detail.isNotEmpty) ...[
                       const SizedBox(height: 3),
-                      Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: Styles.rowDetail),
+                      Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.rowDetail),
                     ],
                   ],
                 ),
@@ -256,11 +281,18 @@ class _Verdict extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = good ? Palette.success : Palette.danger;
+    final c = context.colors;
+    final color = good ? c.success : c.danger;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(good ? Icons.check_circle_rounded : Icons.block_rounded, size: 18, color: color),
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.4, end: 1),
+          duration: Motion.slow,
+          curve: Curves.elasticOut,
+          child: Icon(good ? Icons.check_circle_rounded : Icons.block_rounded, size: 18, color: color),
+          builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+        ),
         const SizedBox(width: 8),
         Expanded(
           child: Text(text, style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w600)),
@@ -284,33 +316,36 @@ class _FormatChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: selected ? Palette.accent : Palette.raised,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Pressable(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: Motion.quick,
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+        decoration: BoxDecoration(
+          color: selected ? c.accent : c.raised,
           borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? Palette.onAccent : Palette.text,
-                    )),
-                Text(detail,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: selected ? Palette.onAccent.withValues(alpha: 0.7) : Palette.muted,
-                    )),
-              ],
-            ),
-          ),
         ),
-      );
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? c.onAccent : c.text,
+                )),
+            Text(detail,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: selected ? c.onAccent.withValues(alpha: 0.75) : c.muted,
+                )),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _QualityRow extends StatelessWidget {
@@ -321,32 +356,44 @@ class _QualityRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
-          child: Row(
-            children: [
-              Icon(
-                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                size: 20,
-                color: selected ? Palette.accent : Palette.faint,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  option.label,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected ? Palette.text : Palette.muted,
-                  ),
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+        child: Row(
+          children: [
+            AnimatedContainer(
+              duration: Motion.quick,
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected ? c.accent : c.faint,
+                  width: selected ? 6 : 2,
                 ),
               ),
-              if (option.size > 0) Text(formatSize(option.size), style: Styles.time),
-            ],
-          ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: AnimatedDefaultTextStyle(
+                duration: Motion.quick,
+                style: TextStyle(
+                  fontFamily: Fonts.text,
+                  fontSize: 15,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? c.text : c.muted,
+                ),
+                child: Text(option.label),
+              ),
+            ),
+            if (option.size > 0) Text(formatSize(option.size), style: context.styles.time),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }

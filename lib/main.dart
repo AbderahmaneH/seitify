@@ -8,17 +8,12 @@ import 'model/library.dart';
 import 'model/store.dart';
 import 'net/downloads.dart';
 import 'net/online.dart';
+import 'ui/intro.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.light,
-    systemNavigationBarColor: Palette.background,
-    systemNavigationBarIconBrightness: Brightness.light,
-  ));
   final store = Store();
   await store.load();
   final online = Online(store);
@@ -55,7 +50,25 @@ class SeitifyApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'Seitify',
         debugShowCheckedModeBanner: false,
-        theme: seitifyTheme(),
-        home: const Shell(),
+        theme: seitifyTheme(Palette.light),
+        darkTheme: seitifyTheme(Palette.dark),
+        themeMode: context.select<Store, ThemeMode>((s) => s.themeMode),
+        themeAnimationDuration: const Duration(milliseconds: 420),
+        themeAnimationCurve: Curves.easeInOut,
+        builder: (context, child) {
+          final c = context.colors;
+          final icons = c.isDark ? Brightness.light : Brightness.dark;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: icons,
+              systemNavigationBarColor: c.background,
+              systemNavigationBarIconBrightness: icons,
+            ),
+            // Screens shrink back during page changes, and this is what shows around them.
+            child: ColoredBox(color: c.background, child: child),
+          );
+        },
+        home: const Intro(child: Shell()),
       );
 }

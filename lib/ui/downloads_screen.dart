@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../native.dart';
 import '../net/downloads.dart';
 import 'link_sheet.dart';
+import 'motion.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -49,9 +50,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   @override
   Widget build(BuildContext context) {
     final items = context.watch<Downloads>().items;
+    final c = context.colors;
     final active = items.where((i) => i.isActive).toList();
     final finished = items.where((i) => !i.isActive).toList();
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         child: ListView(
@@ -76,25 +79,25 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 ),
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 10, 20, 0),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
               child: Text(
                 'Seitify checks the link and shows every format it can be saved in. '
                 'You can also share a link here from YouTube or your browser.',
-                style: TextStyle(color: Palette.muted, fontSize: 13, height: 1.4),
+                style: context.styles.note,
               ),
             ),
             if (active.isNotEmpty) ...[
               const SectionTitle('In progress'),
-              for (final item in active) _DownloadTile(item: item),
+              for (final item in active) _DownloadTile(key: ValueKey(item.id), item: item),
             ],
             if (finished.isNotEmpty) ...[
               const SectionTitle('Finished'),
-              for (final item in finished) _DownloadTile(item: item),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+              for (final item in finished) _DownloadTile(key: ValueKey(item.id), item: item),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                 child: Text('Saved in Music/Seitify and Movies/Seitify',
-                    style: TextStyle(color: Palette.faint, fontSize: 12)),
+                    style: TextStyle(color: c.faint, fontSize: 12)),
               ),
             ],
           ],
@@ -105,7 +108,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 }
 
 class _DownloadTile extends StatelessWidget {
-  const _DownloadTile({required this.item});
+  const _DownloadTile({super.key, required this.item});
 
   final DownloadItem item;
 
@@ -121,63 +124,38 @@ class _DownloadTile extends StatelessWidget {
         _ => item.error ?? 'Failed',
       };
 
-  Color get _statusColor => switch (item.status) {
-        'done' => Palette.success,
-        'failed' => Palette.danger,
-        _ => Palette.muted,
-      };
-
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final styles = context.styles;
+    final statusColor = switch (item.status) {
+      'done' => c.success,
+      'failed' => c.danger,
+      _ => c.muted,
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 7, 6, 7),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox.square(
-              dimension: 52,
-              child: item.thumbnail.isEmpty
-                  ? const ColoredBox(
-                      color: Palette.raised,
-                      child: Icon(Icons.download_rounded, color: Palette.faint),
-                    )
-                  : Transform.scale(
-                      scale: item.thumbnail.contains('hqdefault') ? 4 / 3 : 1,
-                      child: CachedNetworkImage(
-                        imageUrl: item.thumbnail,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, _, _) => const ColoredBox(color: Palette.raised),
-                      ),
-                    ),
-            ),
-          ),
+          _Thumb(item: item),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Styles.rowTitle),
+                Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.rowTitle),
                 const SizedBox(height: 2),
-                Text('${item.label} · $_status',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Styles.rowDetail.copyWith(color: _statusColor)),
-                if (item.status == 'running')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: LinearProgressIndicator(
-                      value: item.stage == 'Downloading' ? item.progress : null,
-                      minHeight: 3,
-                      borderRadius: const BorderRadius.all(Radius.circular(2)),
-                    ),
-                  ),
+                AnimatedDefaultTextStyle(
+                  duration: Motion.medium,
+                  style: styles.rowDetail.copyWith(color: statusColor),
+                  child: Text('${item.label} · $_status', maxLines: 2, overflow: TextOverflow.ellipsis),
+                ),
               ],
             ),
           ),
           IconButton(
             tooltip: item.isActive ? 'Cancel' : 'Remove from list',
-            icon: const Icon(Icons.close_rounded, size: 20, color: Palette.faint),
+            icon: Icon(Icons.close_rounded, size: 20, color: c.faint),
             onPressed: () =>
                 item.isActive ? Native.cancelDownload(item.id) : Native.clearDownload(item.id),
           ),
@@ -185,4 +163,102 @@ class _DownloadTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The picture doubles as the progress meter: a ring fills around it, then a tick draws itself.
+class _Thumb extends StatelessWidget {
+  const _Thumb({required this.item});
+
+  static const _size = 54.0;
+
+  final DownloadItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final running = item.status == 'running' || item.status == 'queued';
+    final measured = item.status == 'running' && item.stage == 'Downloading';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox.square(
+        dimension: _size,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (item.thumbnail.isEmpty)
+              ColoredBox(color: c.raised, child: Icon(Icons.music_note_rounded, color: c.faint))
+            else
+              Transform.scale(
+                scale: item.thumbnail.contains('hqdefault') ? 4 / 3 : 1,
+                child: CachedNetworkImage(
+                  imageUrl: item.thumbnail,
+                  fit: BoxFit.cover,
+                  errorWidget: (context, _, _) => ColoredBox(color: c.raised),
+                ),
+              ),
+            AnimatedContainer(
+              duration: Motion.medium,
+              color: Colors.black.withValues(alpha: item.status == 'done' ? 0.28 : (running ? 0.52 : 0)),
+            ),
+            if (running)
+              Center(
+                child: SizedBox.square(
+                  dimension: 30,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(end: item.progress),
+                    duration: Motion.medium,
+                    builder: (context, value, _) => CircularProgressIndicator(
+                      value: measured ? value : null,
+                      strokeWidth: 3,
+                      color: Colors.white,
+                      backgroundColor: Colors.white24,
+                    ),
+                  ),
+                ),
+              ),
+            if (item.status == 'done') const Center(child: _DrawnTick()),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DrawnTick extends StatelessWidget {
+  const _DrawnTick();
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, _) => CustomPaint(size: const Size.square(26), painter: _TickPainter(t)),
+      );
+}
+
+class _TickPainter extends CustomPainter {
+  const _TickPainter(this.t);
+
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final path = Path()
+      ..moveTo(w * 0.16, w * 0.54)
+      ..lineTo(w * 0.42, w * 0.78)
+      ..lineTo(w * 0.86, w * 0.26);
+    final paint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final metric in path.computeMetrics()) {
+      canvas.drawPath(metric.extractPath(0, metric.length * t), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TickPainter old) => old.t != t;
 }

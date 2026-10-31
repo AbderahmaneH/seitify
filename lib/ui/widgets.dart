@@ -11,7 +11,10 @@ import '../model/store.dart';
 import '../model/track.dart';
 import '../native.dart';
 import '../net/online.dart';
+import 'ambient.dart';
 import 'link_sheet.dart';
+import 'motion.dart';
+import 'record.dart';
 import 'theme.dart';
 
 final _artPaths = <String, Future<String?>>{};
@@ -36,15 +39,15 @@ class TrackArt extends StatelessWidget {
       child: SizedBox.square(
         dimension: size,
         child: t == null
-            ? _placeholder()
+            ? _placeholder(context)
             : t.thumbnail != null
                 ? _web(context, t.thumbnail!)
                 : t.isOnline
-                    ? _placeholder()
+                    ? _placeholder(context)
                     : FutureBuilder(
                         future: _artPaths[t.id] ??= Native.artwork(t.uri, t.id),
-                        builder: (_, snap) => snap.data == null
-                            ? _placeholder()
+                        builder: (context, snap) => snap.data == null
+                            ? _placeholder(context)
                             : Image.file(
                                 File(snap.data!),
                                 fit: BoxFit.cover,
@@ -61,20 +64,21 @@ class TrackArt extends StatelessWidget {
       fit: BoxFit.cover,
       memCacheWidth: (size * 1.4 * MediaQuery.devicePixelRatioOf(context)).round(),
       fadeInDuration: const Duration(milliseconds: 160),
-      placeholder: (_, _) => _placeholder(),
-      errorWidget: (_, _, _) => _placeholder(),
+      placeholder: (context, _) => _placeholder(context),
+      errorWidget: (context, _, _) => _placeholder(context),
     );
     if (!url.contains('hqdefault')) return image;
     return Transform.scale(scale: _letterboxZoom, child: image);
   }
 
-  Widget _placeholder() {
+  Widget _placeholder(BuildContext context) {
+    final c = context.colors;
     final seed = track?.id.hashCode ?? 0;
     return ColoredBox(
-      color: Palette.covers[seed.abs() % Palette.covers.length],
+      color: c.covers[seed.abs() % c.covers.length],
       child: Icon(
         track?.isVideo ?? false ? Icons.movie_rounded : Icons.music_note_rounded,
-        color: Palette.text.withValues(alpha: 0.5),
+        color: c.text.withValues(alpha: 0.5),
         size: size * 0.4,
       ),
     );
@@ -103,15 +107,16 @@ class _PlayingBarsState extends State<PlayingBars> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final handler = context.read<SeitifyHandler>();
+    final color = context.colors.accent;
     return StreamBuilder<PlaybackState>(
       stream: handler.playbackState,
       builder: (context, snap) {
-        final playing = snap.data?.playing ?? false;
+        final playing = (snap.data?.playing ?? false) && !Motion.off(context);
         if (playing && !_motion.isAnimating) _motion.repeat();
         if (!playing && _motion.isAnimating) _motion.stop();
         return SizedBox.square(
           dimension: widget.size,
-          child: CustomPaint(painter: _BarsPainter(_motion)),
+          child: CustomPaint(painter: _BarsPainter(_motion, color)),
         );
       },
     );
@@ -119,14 +124,15 @@ class _PlayingBarsState extends State<PlayingBars> with SingleTickerProviderStat
 }
 
 class _BarsPainter extends CustomPainter {
-  _BarsPainter(this.motion) : super(repaint: motion);
+  _BarsPainter(this.motion, this.color) : super(repaint: motion);
 
   final Animation<double> motion;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Palette.accent
+      ..color = color
       ..strokeWidth = size.width / 5
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < 3; i++) {
@@ -138,7 +144,7 @@ class _BarsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BarsPainter old) => false;
+  bool shouldRepaint(_BarsPainter old) => old.color != color;
 }
 
 class TrackTile extends StatelessWidget {
@@ -160,6 +166,8 @@ class TrackTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final handler = context.read<SeitifyHandler>();
+    final c = context.colors;
+    final styles = context.styles;
     void menu() => showTrackMenu(context, track, onRemove: onRemove, removeLabel: removeLabel);
     return ValueListenableBuilder(
       valueListenable: handler.current,
@@ -176,17 +184,21 @@ class TrackTile extends StatelessWidget {
                   alignment: Alignment.center,
                   children: [
                     TrackArt(track),
-                    if (playing) ...[
-                      Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: Palette.background.withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
+                    Positioned.fill(
+                      child: AnimatedSwitcher(
+                        duration: Motion.medium,
+                        child: playing
+                            ? Container(
+                                decoration: BoxDecoration(
+                                  color: c.background.withValues(alpha: 0.66),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                alignment: Alignment.center,
+                                child: const PlayingBars(),
+                              )
+                            : const SizedBox.shrink(),
                       ),
-                      const PlayingBars(),
-                    ],
+                    ),
                   ],
                 ),
                 const SizedBox(width: 14),
@@ -194,31 +206,28 @@ class TrackTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: playing
-                            ? Styles.rowTitle.copyWith(color: Palette.accent)
-                            : Styles.rowTitle,
+                      AnimatedDefaultTextStyle(
+                        duration: Motion.medium,
+                        style: playing ? styles.rowTitle.copyWith(color: c.accent) : styles.rowTitle,
+                        child: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         track.isVideo ? 'Video · ${track.artist}' : track.artist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Styles.rowDetail,
+                        style: styles.rowDetail,
                       ),
                     ],
                   ),
                 ),
                 if (track.duration > Duration.zero) ...[
                   const SizedBox(width: 10),
-                  Text(formatDuration(track.duration), style: Styles.time),
+                  Text(formatDuration(track.duration), style: styles.time),
                 ],
                 trailing ??
                     IconButton(
-                      icon: const Icon(Icons.more_vert_rounded, color: Palette.faint, size: 20),
+                      icon: Icon(Icons.more_vert_rounded, color: c.faint, size: 20),
                       onPressed: menu,
                     ),
               ],
@@ -230,7 +239,7 @@ class TrackTile extends StatelessWidget {
   }
 }
 
-/// A plain row for albums, artists, folders and playlists.
+/// A plain row for artists, folders and playlists.
 class GroupTile extends StatelessWidget {
   const GroupTile({
     super.key,
@@ -248,30 +257,33 @@ class GroupTile extends StatelessWidget {
   final bool round;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
-          child: Row(
-            children: [
-              TrackArt(art, radius: round ? 26 : 8),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Styles.rowTitle),
-                    if (subtitle.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: Styles.rowDetail),
-                    ],
+  Widget build(BuildContext context) {
+    final styles = context.styles;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
+        child: Row(
+          children: [
+            TrackArt(art, radius: round ? 26 : 8),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.rowTitle),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.rowDetail),
                   ],
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// The large heading that replaces an app bar on the four main tabs.
@@ -287,7 +299,12 @@ class ScreenTitle extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: Styles.screenTitle),
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.styles.screenTitle,
+              ),
             ),
             ?action,
           ],
@@ -303,18 +320,19 @@ class SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 22, onMore == null ? 20 : 8, 10),
+        padding: EdgeInsets.fromLTRB(20, 24, onMore == null ? 20 : 8, 10),
         child: Row(
           children: [
-            Expanded(child: Text(text, style: Styles.section)),
+            Expanded(child: Text(text, style: context.styles.section)),
             if (onMore != null)
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
+              Pressable(
                 onTap: onMore,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  child: Text('See all',
-                      style: TextStyle(color: Palette.muted, fontSize: 13, fontWeight: FontWeight.w600)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Text(
+                    'See all',
+                    style: TextStyle(color: context.colors.muted, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
           ],
@@ -337,15 +355,69 @@ Future<void> showTrackMenu(
   final handler = context.read<SeitifyHandler>();
   final store = context.read<Store>();
   final online = context.read<Online>();
+  final opened = DateTime.now();
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     builder: (sheet) {
+      final c = sheet.colors;
+      final styles = sheet.styles;
       void act(VoidCallback action) {
         Navigator.pop(sheet);
         action();
       }
 
+      final liked = store.isLiked(track);
+      final rows = <Widget>[
+        ListTile(
+          leading: const Icon(Icons.playlist_play_rounded),
+          title: const Text('Play next'),
+          onTap: () => act(() => handler.playNext(track)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.queue_music_rounded),
+          title: const Text('Add to queue'),
+          onTap: () => act(() => handler.addToQueue(track)),
+        ),
+        ListTile(
+          leading: Icon(
+            liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            color: liked ? c.accent : null,
+          ),
+          title: Text(liked ? 'Remove from liked' : 'Add to liked'),
+          onTap: () => act(() => store.toggleLike(track)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.playlist_add_rounded),
+          title: const Text('Add to playlist'),
+          onTap: () => act(() => pickPlaylist(context, track)),
+        ),
+        if (track.isYouTube)
+          ListTile(
+            leading: const Icon(Icons.radio_rounded),
+            title: const Text('Start radio'),
+            onTap: () => act(() async {
+              showMessage(context, 'Finding similar songs');
+              try {
+                await handler.playTracks(await online.radio(track));
+              } on Object catch (e) {
+                if (context.mounted) showMessage(context, errorText(e));
+              }
+            }),
+          ),
+        if (track.isOnline)
+          ListTile(
+            leading: const Icon(Icons.download_rounded),
+            title: const Text('Download'),
+            onTap: () => act(() => showLinkSheet(context, track.uri)),
+          ),
+        if (onRemove != null)
+          ListTile(
+            leading: const Icon(Icons.remove_circle_outline_rounded),
+            title: Text(removeLabel ?? 'Remove'),
+            onTap: () => act(onRemove),
+          ),
+      ];
       return SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -362,10 +434,10 @@ Future<void> showTrackMenu(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(track.title,
-                              maxLines: 2, overflow: TextOverflow.ellipsis, style: Styles.rowTitle),
+                              maxLines: 2, overflow: TextOverflow.ellipsis, style: styles.rowTitle),
                           const SizedBox(height: 2),
                           Text(track.artist,
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: Styles.rowDetail),
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.rowDetail),
                         ],
                       ),
                     ),
@@ -374,54 +446,7 @@ Future<void> showTrackMenu(
               ),
               const Divider(),
               const SizedBox(height: 6),
-              ListTile(
-                leading: const Icon(Icons.playlist_play_rounded),
-                title: const Text('Play next'),
-                onTap: () => act(() => handler.playNext(track)),
-              ),
-              ListTile(
-                leading: const Icon(Icons.queue_music_rounded),
-                title: const Text('Add to queue'),
-                onTap: () => act(() => handler.addToQueue(track)),
-              ),
-              ListTile(
-                leading: Icon(
-                  store.isLiked(track) ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  color: store.isLiked(track) ? Palette.accent : null,
-                ),
-                title: Text(store.isLiked(track) ? 'Remove from liked' : 'Add to liked'),
-                onTap: () => act(() => store.toggleLike(track)),
-              ),
-              ListTile(
-                leading: const Icon(Icons.playlist_add_rounded),
-                title: const Text('Add to playlist'),
-                onTap: () => act(() => pickPlaylist(context, track)),
-              ),
-              if (track.isYouTube)
-                ListTile(
-                  leading: const Icon(Icons.radio_rounded),
-                  title: const Text('Start radio'),
-                  onTap: () => act(() async {
-                    showMessage(context, 'Finding similar songs');
-                    try {
-                      await handler.playTracks(await online.radio(track));
-                    } on Object catch (e) {
-                      if (context.mounted) showMessage(context, errorText(e));
-                    }
-                  }),
-                ),
-              if (track.isOnline)
-                ListTile(
-                  leading: const Icon(Icons.download_rounded),
-                  title: const Text('Download'),
-                  onTap: () => act(() => showLinkSheet(context, track.uri)),
-                ),
-              if (onRemove != null)
-                ListTile(
-                  leading: const Icon(Icons.remove_circle_outline_rounded),
-                  title: Text(removeLabel ?? 'Remove'),
-                  onTap: () => act(onRemove),
-                ),
+              for (final (i, row) in rows.indexed) Reveal(index: i, since: opened, child: row),
               const SizedBox(height: 6),
             ],
           ),
@@ -443,7 +468,7 @@ Future<void> pickPlaylist(BuildContext context, Track track) {
           shrinkWrap: true,
           children: [
             ListTile(
-              leading: const Icon(Icons.add_rounded, color: Palette.accent),
+              leading: Icon(Icons.add_rounded, color: sheet.colors.accent),
               title: const Text('New playlist'),
               onTap: () async {
                 Navigator.pop(sheet);
@@ -485,7 +510,7 @@ Future<String?> askText(BuildContext context, String title, {String initial = ''
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialog),
-          style: TextButton.styleFrom(foregroundColor: Palette.muted),
+          style: TextButton.styleFrom(foregroundColor: dialog.colors.muted),
           child: const Text('Cancel'),
         ),
         TextButton(
@@ -509,22 +534,27 @@ class EmptyState extends StatelessWidget {
   final Widget? action;
 
   @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(36),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 30, color: Palette.faint),
-              const SizedBox(height: 12),
-              Text(text,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Palette.muted, fontSize: 14, height: 1.4)),
-              if (action != null) ...[const SizedBox(height: 18), action!],
-            ],
-          ),
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(36),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 30, color: c.faint),
+            const SizedBox(height: 12),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: c.muted, fontSize: 14, height: 1.4),
+            ),
+            if (action != null) ...[const SizedBox(height: 18), action!],
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// Play and Shuffle above a list of tracks.
@@ -551,7 +581,7 @@ class PlayAllBar extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: () => handler.playTracks(tracks, shuffle: true),
             style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
-            icon: const Icon(Icons.shuffle_rounded, size: 18, color: Palette.muted),
+            icon: Icon(Icons.shuffle_rounded, size: 18, color: context.colors.muted),
             label: const Text('Shuffle'),
           ),
           const Spacer(),
@@ -562,36 +592,95 @@ class PlayAllBar extends StatelessWidget {
   }
 }
 
-/// A plain screen listing tracks, used for albums, artists, folders, likes and history.
-class TrackListScreen extends StatelessWidget {
-  const TrackListScreen({super.key, required this.title, required this.tracks});
+/// The hero tag that connects an album in the grid to its big cover on the album screen.
+String coverTag(String name) => 'cover:$name';
+
+/// A list of tracks under a large cover, used for albums, artists, folders, likes and history.
+class TrackListScreen extends StatefulWidget {
+  const TrackListScreen({super.key, required this.title, required this.tracks, this.heroTag});
 
   final String title;
   final List<Track> tracks;
+  final String? heroTag;
+
+  @override
+  State<TrackListScreen> createState() => _TrackListScreenState();
+}
+
+class _TrackListScreenState extends State<TrackListScreen> {
+  static const _headerHeight = 330.0;
+  static const _coverWidth = 228.0;
+
+  final _opened = DateTime.now();
 
   @override
   Widget build(BuildContext context) {
     final handler = context.read<SeitifyHandler>();
+    final c = context.colors;
+    final tracks = widget.tracks;
+    final cover = tracks.isEmpty ? null : tracks.first;
+    final art = SizedBox(
+      width: _coverWidth,
+      child: FittedBox(child: SleevedCover(track: cover, size: _coverWidth)),
+    );
+    final tag = widget.heroTag;
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
       bottomNavigationBar: const MiniPlayerSlot(),
-      body: tracks.isEmpty
-          ? const EmptyState(icon: Icons.music_off_rounded, text: 'Nothing here yet')
-          : ListView.builder(
-              itemCount: tracks.length + 1,
-              itemBuilder: (context, i) => i == 0
-                  ? PlayAllBar(
-                      tracks,
-                      trailing: Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Text('${tracks.length}', style: Styles.time),
-                      ),
-                    )
-                  : TrackTile(
-                      track: tracks[i - 1],
-                      onTap: () => handler.playTracks(tracks, index: i - 1),
-                    ),
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            expandedHeight: _headerHeight,
+            backgroundColor: c.background,
+            flexibleSpace: FlexibleSpaceBar(
+              expandedTitleScale: 1.3,
+              titlePadding: const EdgeInsetsDirectional.only(start: 56, end: 16, bottom: 15),
+              title: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.styles.section,
+              ),
+              background: Aurora(
+                track: cover,
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 28, bottom: 56),
+                    child: Center(child: tag == null ? art : Hero(tag: tag, child: art)),
+                  ),
+                ),
+              ),
             ),
+          ),
+          if (tracks.isEmpty)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(icon: Icons.music_off_rounded, text: 'Nothing here yet'),
+            )
+          else ...[
+            SliverToBoxAdapter(
+              child: PlayAllBar(
+                tracks,
+                trailing: Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Text('${tracks.length}', style: context.styles.time),
+                ),
+              ),
+            ),
+            SliverList.builder(
+              itemCount: tracks.length,
+              itemBuilder: (context, i) => Reveal(
+                index: i,
+                since: _opened,
+                child: TrackTile(
+                  track: tracks[i],
+                  onTap: () => handler.playTracks(tracks, index: i),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

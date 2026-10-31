@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../audio/handler.dart';
 import '../model/store.dart';
 import '../model/track.dart';
+import 'theme.dart';
 import 'widgets.dart';
 
 class PlaylistScreen extends StatelessWidget {
@@ -21,6 +22,7 @@ class PlaylistScreen extends StatelessWidget {
         title: Text(playlist.name),
         actions: [
           PopupMenuButton<String>(
+            icon: Icon(Icons.more_vert_rounded, color: context.colors.text),
             onSelected: (action) async {
               if (action == 'rename') {
                 final name = await askText(context, 'Rename playlist', initial: playlist.name);

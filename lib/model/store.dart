@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -36,6 +37,15 @@ class Store extends ChangeNotifier {
   List<double> eqGains = [];
   Session? session;
 
+  /// `system`, `light` or `dark`.
+  String theme = 'system';
+
+  ThemeMode get themeMode => switch (theme) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+
   Future<void> load() async {
     final dir = await getApplicationDocumentsDirectory();
     _file = File('${dir.path}/seitify.json');
@@ -53,6 +63,7 @@ class Store extends ChangeNotifier {
       mp3Bitrate = data['mp3Bitrate'] as int? ?? mp3Bitrate;
       mp4Height = data['mp4Height'] as int? ?? mp4Height;
       minSeconds = data['minSeconds'] as int? ?? minSeconds;
+      theme = data['theme'] as String? ?? theme;
       eqEnabled = data['eqEnabled'] as bool? ?? false;
       eqGains = ((data['eqGains'] as List?) ?? []).map((g) => (g as num).toDouble()).toList();
       final queue = tracks('queue');
@@ -85,6 +96,7 @@ class Store extends ChangeNotifier {
         'mp3Bitrate': mp3Bitrate,
         'mp4Height': mp4Height,
         'minSeconds': minSeconds,
+        'theme': theme,
         'eqEnabled': eqEnabled,
         'eqGains': eqGains,
         'queue': session?.queue ?? const <Track>[],
