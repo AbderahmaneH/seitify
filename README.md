@@ -30,6 +30,18 @@ wipes your likes and playlists.
 - **Downloads** takes a pasted link, or share a link to Seitify from YouTube or a browser.
   Seitify checks the link and shows every format it can really be saved in, with file sizes,
   or says why it cannot be saved. Files go to `Music/Seitify` and `Movies/Seitify`.
+- **Find videos on any site** (on Downloads) opens a browser. Play the video on the page and
+  Seitify catches the file it fetches, even on sites yt-dlp cannot read. Log in there for
+  sites that need an account, and the download uses that login.
+- **Watch** plays any video with picture: files on the phone, YouTube in up to 1080p, and
+  other sites. Double-tap a side to jump 10 seconds, hold for double speed, drag to scrub.
+  Leaving the app shrinks it into a floating window, and "Keep listening as audio" carries
+  on in the music player from the same moment.
+- **Widgets**: a Now playing widget and a Shortcuts widget. Settings → Home screen widgets
+  shows them and can place them.
+- **Your greeting**: tap it on Home to set your name or your own words.
+- **Backup** in Settings saves likes, playlists and settings to `Download/Seitify`, which
+  survives uninstalling.
 - **Library** has songs, videos, albums, artists, folders and playlists.
   Videos play as audio only.
 - **Now playing** has lyrics, the queue, speed, a sleep timer and an equalizer. Tap or swipe up
@@ -61,6 +73,10 @@ depend on this.
 - `lib/net/online.dart` handles search and turns pages into audio URLs.
 - `lib/net/youtube.dart` asks YouTube for streams directly, without python.
 - `lib/net/formats.dart` works out what a link can be saved as.
+- `lib/net/dash.dart` builds the DASH manifest that lets YouTube video play above 360p.
+- `lib/ui/video_screen.dart` is the video player.
+- `android/.../Widgets.kt` draws both home screen widgets, and the previews in Settings.
+- `android/.../BrowserActivity.kt` is the browser that catches videos.
 - `android/.../Engine.kt` wraps yt-dlp, which runs as a real process on the phone.
 - `android/.../DownloadService.kt` keeps downloads running after you leave the app.
 - `android/.../Bridge.kt` is everything Dart can call.
@@ -86,6 +102,12 @@ Things that are easy to break:
 - Do not use `SweepGradient`. It crashed the Android emulator's graphics outright, taking the
   whole emulator down with no log, so it could not be proven safe on phones either.
 - The wave on the seek bar is drawn from the track's id. It is decoration, not the real audio.
+- YouTube sends picture and sound as separate files above 360p. `dash.dart` needs each
+  stream's `initRange` and `indexRange`; without them it throws, and video falls back to
+  yt-dlp's best single file, which is often 360p.
+- Widget buttons send the same media-button signal a headset does, to audio_service's
+  receiver. Widgets cannot be tested on the `aosp_atd` emulator, which has no home screen,
+  but `renderWidget` draws the real layout to a picture.
 
 `test/ui_test.dart` drives the real screens and gestures. To review the design, set
 `SEITIFY_SHOTS` to a folder and run it with `--update-goldens`, and every screen is saved there

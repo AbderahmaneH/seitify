@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Shared timing, so everything in the app moves with the same character.
 class Motion {
@@ -11,6 +12,23 @@ class Motion {
 
   /// True when the phone's "remove animations" setting is on, which decoration must respect.
   static bool off(BuildContext context) => MediaQuery.disableAnimationsOf(context);
+}
+
+/// Small taps of vibration, switched off as one from Settings.
+class Haptics {
+  static bool enabled = true;
+
+  static void light() {
+    if (enabled) HapticFeedback.lightImpact();
+  }
+
+  static void medium() {
+    if (enabled) HapticFeedback.mediumImpact();
+  }
+
+  static void select() {
+    if (enabled) HapticFeedback.selectionClick();
+  }
 }
 
 /// A screen rises slightly and fades in while the one beneath sinks back.

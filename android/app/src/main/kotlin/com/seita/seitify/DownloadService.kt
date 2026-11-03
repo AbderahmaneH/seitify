@@ -35,6 +35,7 @@ class DownloadJob(
     val title: String,
     val thumbnail: String,
     val infoFile: String,
+    val access: SiteAccess = SiteAccess(),
 ) {
     @Volatile var status = "queued"
     @Volatile var progress = 0f
@@ -184,7 +185,7 @@ class DownloadService : Service() {
     }
 
     private fun requestFor(job: DownloadJob, dir: File, attempt: Int) =
-        Engine.request(this, job.url, fast = attempt != DEFAULTS)
+        Engine.request(this, job.url, fast = attempt != DEFAULTS, access = job.access)
             .addOption("-o", "${dir.absolutePath}/%(title).120B.%(ext)s")
             .addOption("--windows-filenames")
             .addOption("--no-mtime")

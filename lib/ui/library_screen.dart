@@ -9,6 +9,7 @@ import 'motion.dart';
 import 'playlist_screen.dart';
 import 'record.dart';
 import 'theme.dart';
+import 'video_screen.dart';
 import 'widgets.dart';
 
 class LibraryScreen extends StatelessWidget {
@@ -54,7 +55,7 @@ class LibraryScreen extends StatelessWidget {
                 child: TabBarView(
                   children: [
                     _Files(tracks: library.songs, empty: 'No music found on this phone'),
-                    _Files(tracks: library.videos, empty: 'No videos found on this phone'),
+                    _Files(tracks: library.videos, empty: 'No videos found on this phone', videos: true),
                     _Albums(groups: library.albums),
                     _Groups(groups: library.artists, icon: Icons.person_rounded, round: true),
                     _Groups(groups: library.folders, icon: Icons.folder_rounded),
@@ -97,10 +98,11 @@ class _PermissionGate extends StatelessWidget {
 enum _Sort { recent, title, artist }
 
 class _Files extends StatefulWidget {
-  const _Files({required this.tracks, required this.empty});
+  const _Files({required this.tracks, required this.empty, this.videos = false});
 
   final List<Track> tracks;
   final String empty;
+  final bool videos;
 
   @override
   State<_Files> createState() => _FilesState();
@@ -168,7 +170,9 @@ class _FilesState extends State<_Files> with AutomaticKeepAliveClientMixin {
                     since: _opened,
                     child: TrackTile(
                       track: tracks[i - 1],
-                      onTap: () => handler.playTracks(tracks, index: i - 1),
+                      onTap: () => widget.videos && context.read<Store>().videosOpenIn == 'player'
+                          ? VideoScreen.open(context, tracks[i - 1])
+                          : handler.playTracks(tracks, index: i - 1),
                     ),
                   );
                 },

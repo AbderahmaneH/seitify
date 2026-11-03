@@ -200,6 +200,11 @@ void main() {
     });
   });
 
+  test('a link read by the generic reader is named after its website', () {
+    expect(siteName('Generic', 'https://www.w3schools.com/html/mov_bbb.mp4'), 'w3schools.com');
+    expect(siteName('Youtube', 'https://youtu.be/x'), 'Youtube');
+  });
+
   test('formatSize stays readable', () {
     expect(formatSize(640000), '640 KB');
     expect(formatSize(4200000), '4.2 MB');

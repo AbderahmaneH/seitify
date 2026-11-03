@@ -87,14 +87,20 @@ class Palette extends ThemeExtension<Palette> {
 
   bool get isDark => background.computeLuminance() < 0.5;
 
+  /// The same palette with another accent, matched to this palette's light or dark side.
+  Palette withAccent(Accent choice) => copyWith(
+        accent: isDark ? choice.dark : choice.light,
+        onAccent: isDark ? choice.onDark : choice.onLight,
+      );
+
   @override
-  Palette copyWith({Color? accent}) => Palette(
+  Palette copyWith({Color? accent, Color? onAccent}) => Palette(
         background: background,
         surface: surface,
         raised: raised,
         line: line,
         accent: accent ?? this.accent,
-        onAccent: onAccent,
+        onAccent: onAccent ?? this.onAccent,
         text: text,
         muted: muted,
         faint: faint,
@@ -123,6 +129,28 @@ class Palette extends ThemeExtension<Palette> {
     );
   }
 }
+
+/// An accent colour in two strengths: a soft one for dark screens and a deep one for light.
+class Accent {
+  const Accent(this.id, this.label, this.dark, this.light, this.onDark, this.onLight);
+
+  final String id;
+  final String label;
+  final Color dark;
+  final Color light;
+  final Color onDark;
+  final Color onLight;
+}
+
+const accents = [
+  Accent('apricot', 'Apricot', Color(0xFFF2B27E), Color(0xFFA34A16), Color(0xFF2B1A0C), Color(0xFFFFF6EE)),
+  Accent('sage', 'Sage', Color(0xFF9FD3AE), Color(0xFF2B6A45), Color(0xFF0E2416), Color(0xFFF2FBF4)),
+  Accent('sky', 'Sky', Color(0xFF9CC8F0), Color(0xFF1F5E96), Color(0xFF0B1E30), Color(0xFFF1F7FD)),
+  Accent('rose', 'Rose', Color(0xFFF2A7B5), Color(0xFFA3344C), Color(0xFF2E0E16), Color(0xFFFFF2F4)),
+  Accent('lilac', 'Lilac', Color(0xFFC6B3F0), Color(0xFF5B41A3), Color(0xFF1C1236), Color(0xFFF6F2FF)),
+];
+
+Accent accentFor(String id) => accents.firstWhere((a) => a.id == id, orElse: () => accents.first);
 
 class Fonts {
   static const display = 'Bricolage';
@@ -174,8 +202,13 @@ ThemeData seitifyTheme(Palette c) {
   final scheme = (c.isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
     primary: c.accent,
     onPrimary: c.onAccent,
+    // Chips, selected states and similar parts read these, and the defaults are an unrelated teal.
+    primaryContainer: c.accent,
+    onPrimaryContainer: c.onAccent,
     secondary: c.accent,
     onSecondary: c.onAccent,
+    secondaryContainer: c.accent,
+    onSecondaryContainer: c.onAccent,
     surface: c.background,
     onSurface: c.text,
     onSurfaceVariant: c.muted,

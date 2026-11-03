@@ -3,7 +3,6 @@ import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:provider/provider.dart';
 
@@ -15,6 +14,7 @@ import 'ambient.dart';
 import 'motion.dart';
 import 'record.dart';
 import 'theme.dart';
+import 'video_screen.dart';
 import 'wave_seek.dart';
 import 'widgets.dart';
 
@@ -206,7 +206,7 @@ class _PlayButton extends StatelessWidget {
           ],
         );
         void toggle() {
-          unawaited(HapticFeedback.lightImpact());
+          Haptics.light();
           playing ? handler.pause() : handler.play();
         }
 
@@ -374,9 +374,10 @@ class NowPlayingScreen extends StatelessWidget {
           valueListenable: handler.current,
           builder: (context, track, _) {
             if (track == null) return const SizedBox.shrink();
+            final ambient = context.select<Store, bool>((s) => s.ambient);
             return Aurora(
-              track: track,
-              drifting: true,
+              track: ambient ? track : null,
+              drifting: ambient,
               child: SafeArea(
                 child: Column(
                   children: [
@@ -457,7 +458,7 @@ class _DeckState extends State<_Deck> with TickerProviderStateMixin {
       return;
     }
     final direction = next ? -1.0 : 1.0;
-    unawaited(HapticFeedback.selectionClick());
+    Haptics.select();
     await _slide.animateTo(direction * _width, duration: Motion.quick, curve: Curves.easeIn);
     if (!mounted) return;
     unawaited(next ? handler.skipToNext() : handler.skipToPrevious());
@@ -483,7 +484,9 @@ class _DeckState extends State<_Deck> with TickerProviderStateMixin {
         return LayoutBuilder(
           builder: (context, box) {
             _width = box.maxWidth;
-            final side = min(box.maxWidth / (1 + _playPeek), box.maxHeight);
+            final record = context.select<Store, bool>((s) => s.playerStyle == 'record');
+            final reach = record ? _playPeek : 0.0;
+            final side = min(box.maxWidth / (1 + reach), box.maxHeight);
             final disc = side * 0.95;
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -492,7 +495,7 @@ class _DeckState extends State<_Deck> with TickerProviderStateMixin {
               child: AnimatedBuilder(
                 animation: Listenable.merge([_outCurve, _slide]),
                 builder: (context, _) {
-                  final peek = side * (_restPeek + (_playPeek - _restPeek) * _outCurve.value);
+                  final peek = record ? side * (_restPeek + (_playPeek - _restPeek) * _outCurve.value) : 0.0;
                   final left = (box.maxWidth - side - peek) / 2;
                   return Transform.translate(
                     offset: Offset(_slide.value, 0),
@@ -501,11 +504,12 @@ class _DeckState extends State<_Deck> with TickerProviderStateMixin {
                       child: Stack(
                         clipBehavior: Clip.none,
                         children: [
-                          Positioned(
-                            left: left + side + peek - disc,
-                            top: (box.maxHeight - disc) / 2,
-                            child: SpinningRecord(track: widget.track, size: disc, spinning: playing),
-                          ),
+                          if (record)
+                            Positioned(
+                              left: left + side + peek - disc,
+                              top: (box.maxHeight - disc) / 2,
+                              child: SpinningRecord(track: widget.track, size: disc, spinning: playing),
+                            ),
                           Positioned(
                             left: left,
                             top: (box.maxHeight - side) / 2,
@@ -626,6 +630,16 @@ class _TopBar extends StatelessWidget {
             ),
           ),
         ),
+        if (track.isOnline || track.isVideo)
+          IconButton(
+            tooltip: 'Watch video',
+            icon: Icon(Icons.smart_display_rounded, color: c.text),
+            onPressed: () {
+              final at = handler.position;
+              handler.pause();
+              VideoScreen.open(context, track, start: at);
+            },
+          ),
         IconButton(
           icon: Icon(Icons.more_vert_rounded, color: c.text),
           onPressed: () => showTrackMenu(context, track),
@@ -663,7 +677,7 @@ class _LikeButtonState extends State<_LikeButton> with SingleTickerProviderState
     final liking = !store.isLiked(widget.track);
     store.toggleLike(widget.track);
     if (!liking) return;
-    unawaited(HapticFeedback.mediumImpact());
+    Haptics.medium();
     if (!Motion.off(context)) _burst.forward(from: 0);
   }
 
@@ -917,15 +931,18 @@ class _ExtraRow extends StatelessWidget {
               );
             },
           ),
-          ValueListenableBuilder(
-            valueListenable: handler.sleepAt,
-            builder: (context, at, _) => _icon(
-              context,
-              at == null ? Icons.bedtime_outlined : Icons.bedtime_rounded,
-              'Sleep timer',
-              () => _pickSleep(context),
-              active: at != null,
-            ),
+          ListenableBuilder(
+            listenable: Listenable.merge([handler.sleepAt, handler.sleepAtEnd]),
+            builder: (context, _) {
+              final active = handler.sleepAt.value != null || handler.sleepAtEnd.value;
+              return _icon(
+                context,
+                active ? Icons.bedtime_rounded : Icons.bedtime_outlined,
+                'Sleep timer',
+                () => _pickSleep(context),
+                active: active,
+              );
+            },
           ),
           _icon(context, Icons.equalizer_rounded, 'Equalizer', () => _showSheet(context, const _EqualizerSheet())),
         ],
@@ -973,15 +990,25 @@ class _ExtraRow extends StatelessWidget {
       builder: (sheet) => SafeArea(
         child: Wrap(
           children: [
-            if (handler.sleepAt.value != null)
+            if (handler.sleepAt.value != null || handler.sleepAtEnd.value)
               ListTile(
                 leading: const Icon(Icons.close_rounded),
-                title: Text('Cancel timer (stops at ${_clock(handler.sleepAt.value!)})'),
+                title: Text(handler.sleepAtEnd.value
+                    ? 'Cancel timer (stops after this song)'
+                    : 'Cancel timer (stops at ${_clock(handler.sleepAt.value!)})'),
                 onTap: () {
                   handler.setSleepTimer(null);
                   Navigator.pop(sheet);
                 },
               ),
+            ListTile(
+              title: const Text('At the end of this song'),
+              onTap: () {
+                handler.setSleepTimer(null);
+                handler.sleepAtEnd.value = true;
+                Navigator.pop(sheet);
+              },
+            ),
             for (final minutes in const [15, 30, 45, 60, 90])
               ListTile(
                 title: Text('Stop after $minutes minutes'),

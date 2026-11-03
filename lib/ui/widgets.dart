@@ -16,6 +16,7 @@ import 'link_sheet.dart';
 import 'motion.dart';
 import 'record.dart';
 import 'theme.dart';
+import 'video_screen.dart';
 
 final _artPaths = <String, Future<String?>>{};
 
@@ -404,6 +405,12 @@ Future<void> showTrackMenu(
                 if (context.mounted) showMessage(context, errorText(e));
               }
             }),
+          ),
+        if (track.isOnline || track.isVideo)
+          ListTile(
+            leading: const Icon(Icons.smart_display_rounded),
+            title: const Text('Watch video'),
+            onTap: () => act(() => VideoScreen.open(context, track)),
           ),
         if (track.isOnline)
           ListTile(

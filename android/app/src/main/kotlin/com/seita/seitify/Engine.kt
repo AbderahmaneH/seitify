@@ -21,6 +21,7 @@ object Engine {
     private const val UPDATE_WAIT_MS = 20 * 1000L
     private const val ATTEMPTS = 3
     private const val UPDATED = "updated"
+    private const val CHANNEL = "channel"
     private const val ATTEMPT_DELAY_MS = 1500L
     private const val INFO_KEEP_MS = 60 * 60 * 1000L
     private const val SMALLEST_VIDEO = "worst[ext=mp4]/worst"
@@ -76,9 +77,21 @@ object Engine {
     fun version(context: Context): String =
         YoutubeDL.getInstance().version(context.applicationContext) ?: "bundled"
 
+    /** Nightly builds get site fixes days sooner, and break a little more often. */
+    fun setChannel(context: Context, channel: String) {
+        val prefs = prefs(context.applicationContext)
+        if (prefs.getString(CHANNEL, "stable") == channel) return
+        // Clearing the date makes the next lookup fetch the other channel straight away.
+        prefs.edit().putString(CHANNEL, channel).putLong(UPDATED, 0).apply()
+    }
+
     fun update(context: Context): String {
         val app = context.applicationContext
-        val status = YoutubeDL.getInstance().updateYoutubeDL(app, YoutubeDL.UpdateChannel.STABLE)
+        val channel = when (prefs(app).getString(CHANNEL, "stable")) {
+            "nightly" -> YoutubeDL.UpdateChannel.NIGHTLY
+            else -> YoutubeDL.UpdateChannel.STABLE
+        }
+        val status = YoutubeDL.getInstance().updateYoutubeDL(app, channel)
         prefs(app).edit().putLong(UPDATED, System.currentTimeMillis()).apply()
         return status?.name ?: "UNKNOWN"
     }
@@ -93,12 +106,18 @@ object Engine {
      * Shared by every call: the cache keeps the solved YouTube player between runs. Turn off
      * [fast] to fall back to yt-dlp's own choice of client if YouTube closes the fast one.
      */
-    fun request(context: Context, url: String, fast: Boolean = true): YoutubeDLRequest =
+    fun request(
+        context: Context,
+        url: String,
+        fast: Boolean = true,
+        access: SiteAccess = SiteAccess(),
+    ): YoutubeDLRequest =
         YoutubeDLRequest(url)
             .addOption("--no-warnings")
             .addOption("--socket-timeout", "15")
             .addOption("--cache-dir", File(context.cacheDir, "yt-dlp").absolutePath)
             .apply { if (fast) addOption("--extractor-args", FAST_YOUTUBE) }
+            .let(access::applyTo)
 
     /**
      * Audio-only streams come first, which is what keeps data use low. Some sites only offer
@@ -111,10 +130,15 @@ object Engine {
     }
 
     /** Finds a directly playable audio URL for a page. */
-    fun resolve(context: Context, url: String, quality: String): Map<String, Any?> {
+    fun resolve(
+        context: Context,
+        url: String,
+        quality: String,
+        access: SiteAccess = SiteAccess(),
+    ): Map<String, Any?> {
         val json = JSONObject(
             dump { fast ->
-                request(context, url, fast)
+                request(context, url, fast, access)
                     .addOption("--no-playlist")
                     .addOption("--skip-download")
                     .addOption("-f", audioSelector(quality))
@@ -137,9 +161,9 @@ object Engine {
      * Everything the link sheet shows, and nothing is downloaded. The full result is kept in a
      * file so the download can use it and skip reading the page again.
      */
-    fun probe(context: Context, url: String): Map<String, Any?> {
+    fun probe(context: Context, url: String, access: SiteAccess = SiteAccess()): Map<String, Any?> {
         val raw = dump { fast ->
-            request(context, url, fast)
+            request(context, url, fast, access)
                 .addOption("--flat-playlist")
                 .addOption("--no-playlist")
                 .addOption("--skip-download")
@@ -168,6 +192,36 @@ object Engine {
             "protected" to (usable.isNotEmpty() && usable.all { it.optBoolean("has_drm") }),
             "formats" to usable.filterNot { it.optBoolean("has_drm") }.map(::formatOf),
             "infoFile" to if (entries == null) keepInfo(context, url, raw) else "",
+        )
+    }
+
+    /**
+     * One stream with both picture and sound, for watching inside the app. The player cannot join a
+     * separate picture and sound the way a download can, so a site that only has those is played
+     * through an HLS stream if it offers one. YouTube is not handled here: Dart builds a DASH
+     * manifest for it, which allows higher quality.
+     */
+    fun resolveVideo(context: Context, url: String, height: Int, access: SiteAccess): Map<String, Any?> {
+        val json = JSONObject(
+            dump { fast ->
+                request(context, url, fast, access)
+                    .addOption("--no-playlist")
+                    .addOption("--skip-download")
+                    .addOption("-f", "b[height<=$height][vcodec!=none]/b[vcodec!=none]/b")
+            }
+        )
+        val youtube = json.optString("extractor_key") == "Youtube"
+        return mapOf(
+            "url" to json.getString("url"),
+            "protocol" to json.optString("protocol"),
+            "title" to json.optString("title"),
+            "artist" to artistOf(json),
+            "duration" to json.optDouble("duration", 0.0),
+            "thumbnail" to if (youtube) "https://i.ytimg.com/vi/${json.optString("id")}/hqdefault.jpg"
+            else json.optString("thumbnail").ifEmpty { lastThumbnail(json) },
+            "width" to json.optInt("width", 0),
+            "height" to json.optInt("height", 0),
+            "headers" to headersOf(json),
         )
     }
 

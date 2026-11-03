@@ -7,8 +7,19 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../model/store.dart';
 import '../model/track.dart';
 import '../native.dart';
+import 'dash.dart';
 import 'formats.dart';
 import 'youtube.dart';
+
+/// What the video player is handed. [kind] is `dash` or `hls` for streams, or `progressive` for
+/// a plain file or a file on the phone.
+class VideoSource {
+  const VideoSource(this.uri, {this.kind = 'progressive', this.headers = const {}});
+
+  final Uri uri;
+  final String kind;
+  final Map<String, String> headers;
+}
 
 class ResolvedStream {
   const ResolvedStream(this.url, this.headers, this.expires, this.label);
@@ -81,7 +92,7 @@ class Online {
   }
 
   /// Works out what a pasted link can be saved as.
-  Future<LinkInfo> inspect(String url) async {
+  Future<LinkInfo> inspect(String url, {Map<String, String> access = const {}}) async {
     final id = youtubeIdOf(url);
     if (id != null) {
       try {
@@ -103,7 +114,39 @@ class Online {
       }
     }
     await _requireInternet();
-    return LinkInfo.fromProbe(url, await Native.probe(url).timeout(_probeLimit));
+    final probed = await Native.probe(url, access: access).timeout(_probeLimit);
+    return LinkInfo.fromProbe(url, probed).withAccess(access);
+  }
+
+  /// A source the video player can open, for a file on the phone or a page anywhere.
+  Future<VideoSource> watch(Track track, {Map<String, String> access = const {}}) async {
+    if (!track.isOnline) return VideoSource(Uri.parse(track.uri));
+    final height = store.videoHeight;
+    final id = track.isYouTube ? track.videoId : youtubeIdOf(track.uri);
+    if (id != null) {
+      try {
+        final info = await _direct.video(id);
+        final dir = Directory('${(await getTemporaryDirectory()).path}/video');
+        await dir.create(recursive: true);
+        final file = File('${dir.path}/$id.mpd');
+        await file.writeAsString(dashManifest(info, maxHeight: height));
+        return VideoSource(Uri.file(file.path), kind: 'dash');
+      } on Object catch (e) {
+        debugPrint('Direct video failed, using yt-dlp: $e');
+      }
+    }
+    await _requireInternet();
+    final info = await Native.resolveVideo(track.uri, height: height, access: access).timeout(_lookupLimit);
+    final protocol = info['protocol'] as String;
+    return VideoSource(
+      Uri.parse(info['url'] as String),
+      headers: (info['headers'] as Map).cast<String, String>(),
+      kind: protocol.contains('m3u8')
+          ? 'hls'
+          : protocol.contains('dash')
+              ? 'dash'
+              : 'progressive',
+    );
   }
 
   Future<void> _requireInternet() async {

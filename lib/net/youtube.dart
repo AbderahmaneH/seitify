@@ -138,9 +138,20 @@ class YouTubeDirect {
       videoCodec: audio ? 'none' : match[3]!,
       audioCodec: audio ? match[3]! : 'none',
       height: (s['height'] as num?)?.toInt() ?? 0,
+      width: (s['width'] as num?)?.toInt() ?? 0,
+      fps: (s['fps'] as num?)?.toInt() ?? 0,
       kbps: bitrate / 1000,
       size: int.tryParse(s['contentLength'] as String? ?? '') ?? 0,
+      initRange: _range(s['initRange']),
+      indexRange: _range(s['indexRange']),
     );
+  }
+
+  static String _range(Object? value) {
+    if (value is! Map) return '';
+    final start = value['start'];
+    final end = value['end'];
+    return start == null || end == null ? '' : '$start-$end';
   }
 
   /// The same details in the shape `yt-dlp --load-info-json` reads, so a download can start

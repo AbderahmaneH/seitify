@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../audio/handler.dart';
 import '../model/library.dart';
+import '../model/store.dart';
 import '../model/track.dart';
 import '../native.dart';
 import '../net/online.dart';
@@ -64,7 +65,14 @@ class _SearchScreenState extends State<SearchScreen> {
       showLinkSheet(context, text);
       return;
     }
+    context.read<Store>().addSearch(text);
     _run(text);
+  }
+
+  void _useRecent(String query) {
+    _field.text = query;
+    FocusScope.of(context).unfocus();
+    _search(query);
   }
 
   Future<void> _run(String text) async {
@@ -188,20 +196,65 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       );
     }
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        childAspectRatio: 1.75,
-      ),
-      itemCount: _moods.length,
-      itemBuilder: (context, i) => Reveal(
-        index: i,
-        since: _shown,
-        child: _MoodTile(mood: _moods[i], index: i, onTap: () => _useMood(_moods[i])),
-      ),
+    final store = context.watch<Store>();
+    final recent = store.keepSearches ? store.searches : const <String>[];
+    return CustomScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        if (recent.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(child: Text('Recent', style: context.styles.section.copyWith(fontSize: 16))),
+                  TextButton(
+                    onPressed: store.clearSearches,
+                    style: TextButton.styleFrom(foregroundColor: context.colors.muted),
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final query in recent)
+                    InputChip(
+                      label: Text(query),
+                      avatar: Icon(Icons.history_rounded, size: 18, color: context.colors.muted),
+                      onPressed: () => _useRecent(query),
+                      onDeleted: () => store.removeSearch(query),
+                      deleteIconColor: context.colors.faint,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 1.75,
+            ),
+            itemCount: _moods.length,
+            itemBuilder: (context, i) => Reveal(
+              index: i,
+              since: _shown,
+              child: _MoodTile(mood: _moods[i], index: i, onTap: () => _useMood(_moods[i])),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

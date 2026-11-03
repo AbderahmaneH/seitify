@@ -1,12 +1,14 @@
 // Drives the real screens and gestures, so a layout overflow or a broken animation fails here.
 // To review the design, set SEITIFY_SHOTS to a folder and run with --update-goldens, and every
 // screen is written there as a PNG in both themes.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:seitify/audio/handler.dart';
 import 'package:seitify/main.dart';
@@ -19,7 +21,10 @@ import 'package:seitify/net/online.dart';
 import 'package:seitify/ui/link_sheet.dart';
 import 'package:seitify/ui/now_playing.dart';
 import 'package:seitify/ui/settings_screen.dart';
+import 'package:seitify/ui/theme.dart';
+import 'package:seitify/ui/video_screen.dart';
 import 'package:seitify/ui/widgets.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 final _shots = Platform.environment['SEITIFY_SHOTS'];
 
@@ -62,7 +67,11 @@ class _FakeOnline extends Online {
   _FakeOnline(super.store);
 
   @override
-  Future<LinkInfo> inspect(String url) async => const LinkInfo(
+  Future<VideoSource> watch(Track track, {Map<String, String> access = const {}}) async =>
+      VideoSource(Uri.parse('https://example.com/video.mp4'));
+
+  @override
+  Future<LinkInfo> inspect(String url, {Map<String, String> access = const {}}) async => const LinkInfo(
         url: 'https://youtu.be/x',
         title: 'Fleetwood Mac - Dreams (Official Music Video)',
         artist: 'Fleetwood Mac',
@@ -72,8 +81,66 @@ class _FakeOnline extends Online {
       );
 }
 
+/// Stands in for the Android video player, reporting a 16:9 video that is ready to play.
+class _FakeVideoPlayer extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
+  // One plain stream per player, which holds the ready event until the controller listens.
+  final _events = <int, StreamController<VideoEvent>>{};
+  final played = <int>[];
+  int _next = 0;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async {
+    final id = ++_next;
+    _events[id] = StreamController<VideoEvent>()
+      ..add(VideoEvent(
+        eventType: VideoEventType.initialized,
+        duration: const Duration(minutes: 3, seconds: 20),
+        size: const Size(1280, 720),
+      ));
+    return id;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => _events[playerId]!.stream;
+
+  @override
+  Future<void> play(int playerId) async => played.add(playerId);
+
+  @override
+  Future<void> pause(int playerId) async {}
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async {}
+
+  @override
+  Future<Duration> getPosition(int playerId) async => const Duration(seconds: 42);
+
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+
+  @override
+  Future<void> dispose(int playerId) async {}
+
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) => const ColoredBox(color: Color(0xFF35506A));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final videoPlayer = _FakeVideoPlayer();
+  VideoPlayerPlatform.instance = videoPlayer;
   late Store store;
   late Library library;
   late Downloads downloads;
@@ -184,9 +251,11 @@ void main() {
     }
   }
 
+  /// Library timers outlive the screens: the image cache tidies up after ten seconds, and reading
+  /// a cover's colours gives up after five.
   Future<void> finish(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 11));
   }
 
   Future<void> shot(WidgetTester tester, String name) async {
@@ -204,8 +273,65 @@ void main() {
 
   Finder tab(String label) => find.text(label).last;
 
+  Future<void> openSettings(WidgetTester tester) async {
+    await tester.tap(find.byIcon(Icons.settings_rounded));
+    await advance(tester, 8);
+  }
+
   for (final theme in const ['dark', 'light']) {
     group('$theme theme', () {
+      testWidgets('every settings page opens and reviews well', (tester) async {
+        screen(tester);
+        await prepare(tester, playing: true);
+        await openApp(tester, theme);
+        await openSettings(tester);
+        await shot(tester, 'settings_hub');
+        for (final (page, name) in const [
+          ('Appearance', 'appearance'),
+          ('Playback', 'playback'),
+          ('Streaming and data', 'streaming'),
+          ('Downloads', 'settings_downloads'),
+          ('Library and search', 'library_settings'),
+          ('Home screen widgets', 'widgets'),
+          ('Backup', 'backup'),
+          ('About', 'about'),
+        ]) {
+          await tester.scrollUntilVisible(find.text(page), 200, scrollable: find.byType(Scrollable).last);
+          await tester.tap(find.text(page));
+          await advance(tester, 8);
+          await shot(tester, name);
+          await tester.pageBack();
+          await advance(tester, 6);
+        }
+        await finish(tester);
+      });
+
+      testWidgets('the video player opens, hides its controls and hands over to audio', (tester) async {
+        screen(tester);
+        await prepare(tester, playing: true);
+        await openApp(tester, theme);
+        final context = tester.element(find.byType(Scaffold).first);
+        VideoScreen.open(context, Track.youtube(
+          videoId: 'abcdefghijk',
+          title: 'A video with a long title that has to scroll across',
+          artist: 'Someone',
+          duration: const Duration(minutes: 3, seconds: 20),
+        ));
+        await advance(tester, 8);
+        expect(find.byType(VideoScreen), findsOneWidget);
+        expect(videoPlayer.played, isNotEmpty);
+        await shot(tester, 'video');
+        await tester.tap(find.byType(VideoScreen));
+        await advance(tester, 4);
+        await tester.tap(find.byIcon(Icons.more_vert_rounded).last);
+        await advance(tester, 6);
+        await shot(tester, 'video_menu');
+        await tester.tap(find.text('Keep listening as audio'));
+        await advance(tester, 8);
+        expect(find.byType(VideoScreen), findsNothing);
+        await finish(tester);
+      });
+
       testWidgets('every tab lays out and reviews well', (tester) async {
         screen(tester);
         await prepare(tester, playing: true);
@@ -322,6 +448,46 @@ void main() {
       });
     });
   }
+
+  testWidgets('the greeting is yours to change, from Home', (tester) async {
+    screen(tester);
+    await prepare(tester, playing: true);
+    await openApp(tester, 'dark');
+    await tester.tap(find.textContaining('Seita').first);
+    await advance(tester, 6);
+    await tester.enterText(find.byType(TextField).first, 'Abderrahmane');
+    await tester.tap(find.text('Welcome back'));
+    await advance(tester, 4);
+    await shot(tester, 'greeting');
+    await tester.tap(find.text('Save'));
+    await advance(tester, 6);
+    expect(find.text('Welcome back, Abderrahmane'), findsOneWidget);
+    expect(store.name, 'Abderrahmane');
+    await finish(tester);
+  });
+
+  testWidgets('recent searches come back as chips', (tester) async {
+    screen(tester);
+    await prepare(tester, playing: true);
+    store.searches.addAll(['daft punk', 'lofi beats']);
+    await openApp(tester, 'dark');
+    await tester.tap(tab('Search'));
+    await advance(tester, 6);
+    expect(find.text('daft punk'), findsOneWidget);
+    await shot(tester, 'search_recent');
+    await finish(tester);
+  });
+
+  testWidgets('an accent change recolours the app', (tester) async {
+    screen(tester);
+    await prepare(tester, playing: true);
+    await openApp(tester, 'dark');
+    store.update((s) => s.accent = 'sky');
+    await advance(tester, 6);
+    final palette = Theme.of(tester.element(find.byType(Scaffold).first)).extension<Palette>()!;
+    expect(palette.accent, accentFor('sky').dark);
+    await finish(tester);
+  });
 
   testWidgets('switching theme cross-fades without losing your place', (tester) async {
     screen(tester);

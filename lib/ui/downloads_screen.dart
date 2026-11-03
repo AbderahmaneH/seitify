@@ -10,6 +10,21 @@ import 'motion.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
+/// Opens Seitify's browser, and the link sheet for whatever video was picked there.
+Future<void> browseSites(BuildContext context, {String? url}) async {
+  final c = context.colors;
+  final picked = await Native.openBrowser(url: url, colors: {
+    'background': c.background.toARGB32(),
+    'surface': c.surface.toARGB32(),
+    'text': c.text.toARGB32(),
+    'muted': c.muted.toARGB32(),
+    'accent': c.accent.toARGB32(),
+    'onAccent': c.onAccent.toARGB32(),
+  });
+  if (picked == null || !context.mounted) return;
+  showLinkSheet(context, picked['url'] as String, access: (picked['access'] as Map).cast<String, String>());
+}
+
 /// Reads the clipboard and opens the link sheet, or says why it cannot.
 Future<void> pasteLink(BuildContext context) async {
   final text = (await Clipboard.getData('text/plain'))?.text?.trim() ?? '';
@@ -87,6 +102,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 style: context.styles.note,
               ),
             ),
+            const _BrowseCard(),
             if (active.isNotEmpty) ...[
               const SectionTitle('In progress'),
               for (final item in active) _DownloadTile(key: ValueKey(item.id), item: item),
@@ -101,6 +117,58 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The way in for sites yt-dlp cannot read, or that need a login.
+class _BrowseCard extends StatelessWidget {
+  const _BrowseCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final styles = context.styles;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      child: Pressable(
+        scale: 0.98,
+        onTap: () => browseSites(context),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: c.line),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(12)),
+                child: Icon(Icons.travel_explore_rounded, color: c.onAccent),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Find videos on any site', style: styles.rowTitle),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Open the page and play the video, and Seitify catches it. Log in there for '
+                      'sites that need an account.',
+                      style: styles.rowDetail.copyWith(height: 1.35),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: c.faint),
+            ],
+          ),
         ),
       ),
     );

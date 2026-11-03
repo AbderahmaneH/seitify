@@ -7,6 +7,8 @@ import '../audio/handler.dart';
 import '../model/library.dart';
 import '../model/store.dart';
 import '../model/track.dart';
+import '../net/online.dart';
+import '../native.dart';
 import 'downloads_screen.dart';
 import 'motion.dart';
 import 'playlist_screen.dart';
@@ -30,20 +32,35 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final _opened = DateTime.now();
 
-  String get _greeting {
-    final hour = DateTime.now().hour;
-    if (hour < 5) return 'Up late, Seita';
-    if (hour < 12) return 'Good morning, Seita';
-    if (hour < 18) return 'Good afternoon, Seita';
-    return 'Good evening, Seita';
+  static const _mixes = 4;
+
+  /// One recent YouTube song per artist, so the mixes do not all sound alike.
+  List<Track> _mixSeeds(List<Track> history) {
+    final artists = <String>{};
+    return [
+      for (final t in history)
+        if (t.isYouTube && artists.add(t.artist.toLowerCase())) t,
+    ].take(_mixes).toList();
+  }
+
+  Future<void> _startMix(Track seed) async {
+    final handler = context.read<SeitifyHandler>();
+    showMessage(context, 'Making a mix from ${seed.title}');
+    try {
+      await handler.playTracks(await context.read<Online>().radio(seed));
+    } on Object catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
   }
 
   String _count(int n, String noun) => '$n ${n == 1 ? noun : '${noun}s'}';
 
   void _openList(String title, List<Track> tracks) => Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => TrackListScreen(title: title, tracks: tracks)),
-      );
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => TrackListScreen(title: title, tracks: tracks),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -60,13 +77,16 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 16),
           children: [
-            ScreenTitle(
-              _greeting,
-              action: IconButton(
-                icon: const Icon(Icons.settings_rounded),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+            GestureDetector(
+              onTap: () => editGreeting(context),
+              child: ScreenTitle(
+                greetingFor(DateTime.now(), name: store.name, custom: store.greeting),
+                action: IconButton(
+                  icon: const Icon(Icons.settings_rounded),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+                  ),
                 ),
               ),
             ),
@@ -111,6 +131,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
+            if (_mixSeeds(store.history).isNotEmpty) ...[
+              const SectionTitle('Mixes for you'),
+              SizedBox(
+                height: 190,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  itemCount: _mixSeeds(store.history).length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 14),
+                  itemBuilder: (context, i) {
+                    final seed = _mixSeeds(store.history)[i];
+                    return _MixCard(seed: seed, onTap: () => _startMix(seed));
+                  },
+                ),
+              ),
+            ],
             if (store.playlists.isNotEmpty) ...[
               const SectionTitle('Your playlists'),
               SizedBox(
@@ -143,14 +179,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 Reveal(
                   index: i,
                   since: _opened,
-                  child: TrackTile(track: t, onTap: () => handler.playTracks(recent, index: i)),
+                  child: TrackTile(
+                    track: t,
+                    onTap: () => handler.playTracks(recent, index: i),
+                  ),
                 )
             else
               for (final (i, t) in newest.indexed)
                 Reveal(
                   index: i,
                   since: _opened,
-                  child: TrackTile(track: t, onTap: () => handler.playTracks(newest, index: i)),
+                  child: TrackTile(
+                    track: t,
+                    onTap: () => handler.playTracks(newest, index: i),
+                  ),
                 ),
             if (recent.isEmpty && newest.isEmpty)
               Padding(
@@ -228,10 +270,8 @@ class _CoverFlowState extends State<_CoverFlow> {
             clipBehavior: Clip.none,
             itemCount: tracks.length,
             onPageChanged: (i) => setState(() => _index = i),
-            itemBuilder: (context, i) => AnimatedBuilder(
-              animation: _pages,
-              builder: (context, _) => _item(i),
-            ),
+            itemBuilder: (context, i) =>
+                AnimatedBuilder(animation: _pages, builder: (context, _) => _item(i)),
           ),
         ),
         const SizedBox(height: 8),
@@ -295,6 +335,74 @@ class _CoverFlowState extends State<_CoverFlow> {
   }
 }
 
+/// An endless mix grown from one song, shown as its record sliding out of a plain sleeve.
+class _MixCard extends StatelessWidget {
+  const _MixCard({required this.seed, required this.onTap});
+
+  static const _width = 150.0;
+
+  final Track seed;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final styles = context.styles;
+    return Pressable(
+      onTap: onTap,
+      child: SizedBox(
+        width: _width,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              height: 130,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(right: -4, top: 6, child: SpinningRecordStill(track: seed, size: 118)),
+                  Container(
+                    width: 124,
+                    height: 130,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: c.line),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.all_inclusive_rounded, color: c.accent, size: 22),
+                        const Spacer(),
+                        Text('Mix', style: styles.section.copyWith(fontSize: 22)),
+                        Text('endless', style: styles.rowDetail.copyWith(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Like ${seed.title}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: styles.rowTitle.copyWith(fontSize: 14),
+            ),
+            Text(
+              seed.artist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: styles.rowDetail.copyWith(fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// A quick action, built like a key on a piece of hi-fi equipment.
 class _Key extends StatelessWidget {
   const _Key({
@@ -329,9 +437,7 @@ class _Key extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                   border: highlighted ? null : Border.all(color: c.line),
                 ),
-                child: Center(
-                  child: Icon(icon, size: 24, color: highlighted ? c.onAccent : c.text),
-                ),
+                child: Center(child: Icon(icon, size: 24, color: highlighted ? c.onAccent : c.text)),
               ),
               const SizedBox(height: 7),
               Text(

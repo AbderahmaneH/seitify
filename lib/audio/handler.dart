@@ -19,7 +19,7 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
   SeitifyHandler(this.store, this.online) {
     _player = AudioPlayer(
       useProxyForRequestHeaders: false,
-      audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
+      audioPipeline: AudioPipeline(androidAudioEffects: [equalizer, loudness]),
       // Audio buffered past this is wasted data when a song gets skipped.
       audioLoadConfiguration: const AudioLoadConfiguration(
         androidLoadControl: AndroidLoadControl(
@@ -37,7 +37,32 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
     _player.positionStream.listen(_onPosition);
     _player.durationStream.listen(_onDuration);
     AudioSession.instance.then((s) => s.configure(const AudioSessionConfiguration.music()));
+    store.addListener(_applySettings);
     _restore();
+  }
+
+  /// Gain added by "Make quiet songs louder", in decibels. A limiter keeps loud songs from clipping.
+  static const _boostGain = 5.0;
+
+  bool _skipSilence = false;
+
+  void _applySettings() {
+    if (store.skipSilence != _skipSilence) {
+      _skipSilence = store.skipSilence;
+      unawaited(_player.setSkipSilenceEnabled(_skipSilence).catchError((Object e) {
+        debugPrint('Skip silence unavailable: $e');
+      }));
+    }
+    if (_loaded) unawaited(_applyLoudness());
+  }
+
+  Future<void> _applyLoudness() async {
+    try {
+      await loudness.setTargetGain(_boostGain);
+      await loudness.setEnabled(store.boost);
+    } on Object catch (e) {
+      debugPrint('Loudness unavailable: $e');
+    }
   }
 
   static const _prepareBefore = Duration(seconds: 20);
@@ -46,6 +71,7 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
   final Store store;
   final Online online;
   final equalizer = AndroidEqualizer();
+  final loudness = AndroidLoudnessEnhancer();
   late final AudioPlayer _player;
 
   final current = ValueNotifier<Track?>(null);
@@ -53,6 +79,9 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
   final message = ValueNotifier<String?>(null);
   final streamLabel = ValueNotifier<String?>(null);
   final sleepAt = ValueNotifier<DateTime?>(null);
+
+  /// Stop when the current song ends, the gentlest sleep timer.
+  final sleepAtEnd = ValueNotifier<bool>(false);
 
   List<Track> _queue = [];
   List<Track>? _unshuffled;
@@ -91,7 +120,13 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
   }
 
   /// Replaces the queue. With [shuffle], everything after the first track is shuffled.
-  Future<void> playTracks(List<Track> list, {int index = 0, bool shuffle = false}) async {
+  /// Replaces the queue. [start] begins part way in, used when a video carries on as audio.
+  Future<void> playTracks(
+    List<Track> list, {
+    int index = 0,
+    bool shuffle = false,
+    Duration start = Duration.zero,
+  }) async {
     if (list.isEmpty) return;
     _unshuffled = null;
     _queue = [...list];
@@ -103,7 +138,7 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
       _setShuffleOn();
     }
     tracks.value = [..._queue];
-    await _load(_index);
+    await _load(_index, position: start);
   }
 
   void _setShuffleOn() {
@@ -186,6 +221,7 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
       _resolving = false;
       unawaited(_player.play());
       unawaited(_applyEqualizer());
+      unawaited(_applyLoudness());
       store.addHistory(track);
       _saveSession();
     } on PlayerInterruptedException {
@@ -275,7 +311,15 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> _advance({bool auto = false}) async {
     if (_queue.isEmpty) return;
+    if (auto && sleepAtEnd.value) {
+      sleepAtEnd.value = false;
+      await _player.pause();
+      return;
+    }
     var next = _index + 1;
+    if (next >= _queue.length && auto && _repeat == AudioServiceRepeatMode.none && await _extendQueue()) {
+      next = _index + 1;
+    }
     if (next >= _queue.length) {
       if (_repeat == AudioServiceRepeatMode.all) {
         next = 0;
@@ -288,6 +332,24 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
       }
     }
     await _load(next);
+  }
+
+  /// When the queue runs out, adds songs like the last one. Only online songs have neighbours.
+  Future<bool> _extendQueue() async {
+    final last = _queue.last;
+    if (!store.autoplay || !last.isYouTube) return false;
+    try {
+      final known = _queue.map((t) => t.id).toSet();
+      final more = (await online.radio(last)).where((t) => !known.contains(t.id)).toList();
+      if (more.isEmpty) return false;
+      _queue.addAll(more);
+      _unshuffled?.addAll(more);
+      tracks.value = [..._queue];
+      return true;
+    } on Object catch (e) {
+      debugPrint('Autoplay found nothing: $e');
+      return false;
+    }
   }
 
   @override
@@ -362,6 +424,7 @@ class SeitifyHandler extends BaseAudioHandler with SeekHandler {
 
   void setSleepTimer(Duration? duration) {
     _sleepTimer?.cancel();
+    sleepAtEnd.value = false;
     if (duration == null) {
       sleepAt.value = null;
       return;

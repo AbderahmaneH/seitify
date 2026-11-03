@@ -25,6 +25,10 @@ class MediaFormat {
     this.size = 0,
     this.url = '',
     this.direct = true,
+    this.width = 0,
+    this.fps = 0,
+    this.initRange = '',
+    this.indexRange = '',
   });
 
   factory MediaFormat.fromProbe(Map<String, dynamic> m) => MediaFormat(
@@ -51,6 +55,14 @@ class MediaFormat {
 
   /// False for segmented streams such as HLS, whose size is only an estimate.
   final bool direct;
+
+  final int width;
+  final int fps;
+
+  /// Byte ranges of the header and the seek index inside the file, as `start-end`. YouTube gives
+  /// these, and they are what lets a player stream picture and sound as separate files.
+  final String initRange;
+  final String indexRange;
 
   bool get hasVideo => videoCodec.isEmpty ? _videoExts.contains(ext) : videoCodec != 'none';
   bool get hasAudio => audioCodec.isEmpty ? !hasVideo || _videoExts.contains(ext) : audioCodec != 'none';
@@ -313,6 +325,7 @@ class LinkInfo {
     this.formats = const [],
     this.protected = false,
     this.infoFile = '',
+    this.access = const {},
   });
 
   factory LinkInfo.fromProbe(String url, Map<String, dynamic> m) {
@@ -323,7 +336,7 @@ class LinkInfo {
       artist: m['artist'] as String,
       duration: Duration(seconds: (m['duration'] as num).toInt()),
       thumbnail: m['thumbnail'] as String,
-      site: m['site'] as String,
+      site: siteName(m['site'] as String, url),
       videoId: m['videoId'] as String,
       count: m['count'] as int,
       live: m['live'] as bool,
@@ -349,6 +362,27 @@ class LinkInfo {
 
   /// A file holding stream details, which saves yt-dlp from reading the page a second time.
   final String infoFile;
+
+  /// Cookies, referrer and browser the link was found with, for sites that check them.
+  final Map<String, String> access;
+
+  bool get hasVideo => isPlaylist || formats.any((f) => f.hasVideo);
+
+  LinkInfo withAccess(Map<String, String> value) => LinkInfo(
+        url: url,
+        title: title,
+        artist: artist,
+        duration: duration,
+        thumbnail: thumbnail,
+        site: site,
+        videoId: videoId,
+        count: count,
+        live: live,
+        formats: formats,
+        protected: protected,
+        infoFile: infoFile,
+        access: value,
+      );
 
   bool get isPlaylist => count > 1;
 
@@ -400,6 +434,14 @@ class LinkInfo {
       thumbnail: thumbnail.isEmpty ? null : thumbnail,
     );
   }
+}
+
+/// The name to show for where a link came from. yt-dlp's fallback reader is called Generic,
+/// so the web address is used instead.
+String siteName(String extractor, String url) {
+  if (extractor.isNotEmpty && extractor != 'Generic') return extractor;
+  final host = Uri.tryParse(url)?.host ?? '';
+  return host.startsWith('www.') ? host.substring(4) : host;
 }
 
 String formatSize(int bytes) {

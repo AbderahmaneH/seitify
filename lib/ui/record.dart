@@ -214,6 +214,29 @@ class _SpinningRecordState extends State<SpinningRecord> with SingleTickerProvid
   }
 }
 
+/// A record with the track's cover as its label, standing still.
+class SpinningRecordStill extends StatelessWidget {
+  const SpinningRecordStill({super.key, required this.track, required this.size});
+
+  final Track track;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = size * _labelShare;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          RecordDisc(size: size),
+          TrackArt(track, size: label, radius: label / 2),
+        ],
+      ),
+    );
+  }
+}
+
 /// A cover with the edge of its record showing, used wherever albums are shown as objects.
 class SleevedCover extends StatelessWidget {
   const SleevedCover({super.key, required this.track, required this.size, this.peek = 0.1});

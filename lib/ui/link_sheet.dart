@@ -9,27 +9,31 @@ import '../net/formats.dart';
 import '../net/online.dart';
 import 'motion.dart';
 import 'theme.dart';
+import 'video_screen.dart';
 import 'widgets.dart';
 
-/// Reads a link, says what it can be saved as, and saves or plays it.
-Future<void> showLinkSheet(BuildContext context, String url) => showModalBottomSheet(
+/// Reads a link, says what it can be saved as, and saves, plays or shows it. [access] carries
+/// the login and browser of links found in Seitify's browser.
+Future<void> showLinkSheet(BuildContext context, String url, {Map<String, String> access = const {}}) =>
+    showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _LinkSheet(url: url),
+      builder: (_) => _LinkSheet(url: url, access: access),
     );
 
 class _LinkSheet extends StatefulWidget {
-  const _LinkSheet({required this.url});
+  const _LinkSheet({required this.url, required this.access});
 
   final String url;
+  final Map<String, String> access;
 
   @override
   State<_LinkSheet> createState() => _LinkSheetState();
 }
 
 class _LinkSheetState extends State<_LinkSheet> {
-  late Future<LinkInfo> _info = context.read<Online>().inspect(widget.url);
-  int _format = 0;
+  late Future<LinkInfo> _info = context.read<Online>().inspect(widget.url, access: widget.access);
+  int? _format;
   int? _option;
   bool _playlist = false;
 
@@ -52,6 +56,7 @@ class _LinkSheetState extends State<_LinkSheet> {
       thumbnail: info.thumbnail,
       infoFile: _playlist ? '' : info.infoFile,
       playlist: _playlist || info.isPlaylist,
+      access: info.access,
     );
     if (mounted) Navigator.pop(context);
   }
@@ -96,7 +101,7 @@ class _LinkSheetState extends State<_LinkSheet> {
           Text(reason, style: styles.note),
           const SizedBox(height: 18),
           OutlinedButton(
-            onPressed: () => setState(() => _info = context.read<Online>().inspect(widget.url)),
+            onPressed: () => setState(() => _info = context.read<Online>().inspect(widget.url, access: widget.access)),
             child: const Text('Try again'),
           ),
         ],
@@ -118,7 +123,10 @@ class _LinkSheetState extends State<_LinkSheet> {
 
   Widget _choices(LinkInfo info) {
     final formats = info.saves;
-    final format = formats[_format];
+    // Starts on the format chosen in Settings when this link has it.
+    final wanted = context.read<Store>().saveFormat;
+    final current = _format ?? formats.indexWhere((f) => f.name == wanted).clamp(0, formats.length - 1);
+    final format = formats[current];
     final selected = _option ?? _defaultOption(format);
     final option = format.options[selected];
     return Column(
@@ -135,7 +143,7 @@ class _LinkSheetState extends State<_LinkSheet> {
               _FormatChip(
                 label: f.name,
                 detail: f.isVideo ? 'Video' : 'Audio',
-                selected: i == _format,
+                selected: i == current,
                 onTap: () => setState(() {
                   _format = i;
                   _option = null;
@@ -179,7 +187,7 @@ class _LinkSheetState extends State<_LinkSheet> {
             style: const TextStyle(fontFamily: Fonts.text, fontSize: 15, fontWeight: FontWeight.w700),
           ),
         ),
-        if (!info.isPlaylist) _playButton(info),
+        if (!info.isPlaylist) _playButtons(info),
       ],
     );
   }
@@ -198,6 +206,26 @@ class _LinkSheetState extends State<_LinkSheet> {
         style: TextButton.styleFrom(foregroundColor: context.colors.muted),
         child: const Text('Just play it, audio only'),
       );
+
+  Widget _playButtons(LinkInfo info) {
+    if (!info.hasVideo) return _playButton(info);
+    return Row(
+      children: [
+        Expanded(
+          child: TextButton.icon(
+            onPressed: () {
+              final navigator = Navigator.of(context);
+              navigator.pop();
+              VideoScreen.open(navigator.context, info.track, access: info.access);
+            },
+            icon: const Icon(Icons.smart_display_rounded, size: 20),
+            label: const Text('Watch'),
+          ),
+        ),
+        Expanded(child: _playButton(info)),
+      ],
+    );
+  }
 }
 
 class _Checking extends StatelessWidget {

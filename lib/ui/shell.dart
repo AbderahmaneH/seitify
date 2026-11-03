@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../audio/handler.dart';
 import '../model/library.dart';
+import '../model/store.dart';
 import '../native.dart';
 import '../net/downloads.dart';
 import 'ambient.dart';
@@ -42,6 +43,7 @@ class _ShellState extends State<Shell> {
     MiniPlayerSlot.builder = () => const SafeArea(top: false, child: MiniPlayer());
     _handler.message.addListener(_showPlaybackMessage);
     Native.onShared(_openShared);
+    Native.listen('action', (action) => _onAction(action! as String));
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
 
@@ -55,6 +57,28 @@ class _ShellState extends State<Shell> {
     Native.warm().catchError((Object e) => debugPrint('Engine not ready: $e'));
     final shared = await Native.takeShare();
     if (shared != null) _openShared(shared);
+    final action = await Native.takeAction();
+    if (action != null) _onAction(action);
+  }
+
+  /// Taps on the shortcuts widget.
+  void _onAction(String action) {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    switch (action.split('.').last) {
+      case 'SEARCH':
+        setState(() => _tab = _searchTab);
+      case 'SAVE_LINK':
+        setState(() => _tab = _downloadsTab);
+        pasteLink(context);
+      case 'PLAY_LIKED':
+        final liked = context.read<Store>().liked;
+        if (liked.isEmpty) {
+          showMessage(context, 'Like a song first, with the heart in the player');
+        } else {
+          _handler.playTracks(liked, shuffle: true);
+        }
+    }
   }
 
   void _openShared(String url) {
@@ -86,7 +110,10 @@ class _ShellState extends State<Shell> {
         children: [
           ValueListenableBuilder(
             valueListenable: _handler.current,
-            builder: (context, track, _) => Aurora(track: track, reach: _ambientReach),
+            builder: (context, track, _) => Aurora(
+              track: context.select<Store, bool>((s) => s.ambient) ? track : null,
+              reach: _ambientReach,
+            ),
           ),
           ChangeFade(
             value: _tab,

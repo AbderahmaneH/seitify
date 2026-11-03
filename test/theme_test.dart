@@ -50,6 +50,21 @@ void main() {
     });
   }
 
+  for (final accent in accents) {
+    for (final (name, base) in const [('light', Palette.light), ('dark', Palette.dark)]) {
+      test('the ${accent.label} accent reads well in the $name theme', () {
+        final p = base.withAccent(accent);
+        expect(_contrast(p.accent, p.background), greaterThanOrEqualTo(4.5));
+        expect(_contrast(p.accent, p.surface), greaterThanOrEqualTo(4.5));
+        expect(_contrast(p.onAccent, p.accent), greaterThanOrEqualTo(4.5));
+      });
+    }
+  }
+
+  test('an unknown accent falls back to the default', () {
+    expect(accentFor('neon').id, 'apricot');
+  });
+
   test('palettes fade into each other for the theme change animation', () {
     final middle = Palette.light.lerp(Palette.dark, 0.5);
     expect(middle.covers.length, Palette.dark.covers.length);
