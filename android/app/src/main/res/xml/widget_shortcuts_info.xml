@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One cell is at least 40dp. Asking for more pushed widgets onto two rows on some launchers
+     and clipped them on others. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_shortcuts_description"
     android:initialLayout="@layout/widget_shortcuts"
     android:minWidth="250dp"
-    android:minHeight="60dp"
+    android:minHeight="40dp"
     android:minResizeWidth="180dp"
-    android:minResizeHeight="60dp"
+    android:minResizeHeight="40dp"
     android:previewLayout="@layout/widget_shortcuts"
-    android:resizeMode="horizontal|vertical"
+    android:resizeMode="horizontal"
     android:targetCellWidth="4"
     android:targetCellHeight="1"
     android:updatePeriodMillis="0"

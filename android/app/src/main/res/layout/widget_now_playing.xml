@@ -1,31 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A sleeve with its record behind it, the same idea as the player in the app. -->
+<!-- A sleeve with its record behind it, the same idea as the player in the app. The root uses
+     android:id/background so Android 12 and up round it like every other widget. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="12dp"
-    android:paddingEnd="8dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp">
+    android:paddingStart="10dp"
+    android:paddingEnd="4dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
 
     <FrameLayout
-        android:layout_width="78dp"
-        android:layout_height="60dp">
+        android:layout_width="62dp"
+        android:layout_height="48dp">
         <ImageView
             android:id="@+id/widget_record"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
             android:layout_gravity="center_vertical|end"
             android:importantForAccessibility="no"
-            android:src="@drawable/widget_record"/>
+            android:src="@drawable/widget_record"
+            android:visibility="invisible"/>
         <ImageView
             android:id="@+id/widget_cover"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:importantForAccessibility="no"
             android:scaleType="centerCrop"
             android:src="@drawable/widget_cover_empty"/>
@@ -43,8 +45,9 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
+            android:text="@string/widget_idle_title"
             android:textColor="@color/widget_text"
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textStyle="bold"/>
         <TextView
             android:id="@+id/widget_artist"
@@ -53,22 +56,24 @@
             android:layout_marginTop="1dp"
             android:ellipsize="end"
             android:maxLines="1"
+            android:text="@string/widget_idle_detail"
             android:textColor="@color/widget_muted"
-            android:textSize="13sp"/>
+            android:textSize="12sp"
+            android:visibility="visible"/>
     </LinearLayout>
 
     <ImageButton
         android:id="@+id/widget_previous"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:background="@null"
         android:contentDescription="Previous"
         android:src="@drawable/ic_widget_previous"/>
 
     <FrameLayout
         android:id="@+id/widget_play"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
         android:contentDescription="Play or pause">
         <ImageView
             android:id="@+id/widget_play_bg"
@@ -79,8 +84,8 @@
             android:tint="@color/widget_accent"/>
         <ImageView
             android:id="@+id/widget_play_icon"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="23dp"
+            android:layout_height="23dp"
             android:layout_gravity="center"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_widget_play"
@@ -89,8 +94,8 @@
 
     <ImageButton
         android:id="@+id/widget_next"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:background="@null"
         android:contentDescription="Next"
         android:src="@drawable/ic_widget_next"/>

@@ -4,6 +4,8 @@
     <string name="widget_now_playing_description">The song playing now, with play, pause and skip</string>
     <string name="widget_shortcuts_label">Seitify shortcuts</string>
     <string name="widget_shortcuts_description">Search, save a link or play your liked songs in one tap</string>
+    <string name="widget_cover_label">Now playing, 2×2</string>
+    <string name="widget_cover_description">The cover as big as a sleeve, with play, pause and skip</string>
     <string name="widget_idle_title">Nothing playing</string>
     <string name="widget_idle_detail">Tap to open Seitify</string>
 </resources>

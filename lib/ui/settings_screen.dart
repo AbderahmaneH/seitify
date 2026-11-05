@@ -970,6 +970,13 @@ class _WidgetsPage extends StatelessWidget {
               'home screen.'),
           _WidgetPreview(kind: 'now', title: 'Now playing', detail: 'Cover, play, pause and skip. The record '
               'slides out while music plays.'),
+          _WidgetPreview(
+            kind: 'cover',
+            title: 'Now playing, 2 × 2',
+            detail: 'The cover fills the whole square, with the controls over it.',
+            width: 170,
+            height: 170,
+          ),
           _WidgetPreview(kind: 'shortcuts', title: 'Shortcuts', detail: 'Search, save a copied link, or '
               'shuffle your liked songs.'),
         ],
@@ -977,10 +984,16 @@ class _WidgetsPage extends StatelessWidget {
 }
 
 class _WidgetPreview extends StatefulWidget {
-  const _WidgetPreview({required this.kind, required this.title, required this.detail});
+  const _WidgetPreview({
+    required this.kind,
+    required this.title,
+    required this.detail,
+    this.width = 340,
+    this.height = 76,
+  });
 
-  static const _width = 340;
-  static const _height = 84;
+  final int width;
+  final int height;
 
   final String kind;
   final String title;
@@ -993,8 +1006,8 @@ class _WidgetPreview extends StatefulWidget {
 class _WidgetPreviewState extends State<_WidgetPreview> {
   late final Future<String?> _picture = Native.renderWidget(
     widget.kind,
-    width: _WidgetPreview._width,
-    height: _WidgetPreview._height,
+    width: widget.width,
+    height: widget.height,
   );
 
   Future<void> _add() async {
@@ -1031,7 +1044,7 @@ class _WidgetPreviewState extends State<_WidgetPreview> {
                 gradient: LinearGradient(colors: [c.covers[0], c.covers[4]]),
               ),
               child: AspectRatio(
-                aspectRatio: _WidgetPreview._width / _WidgetPreview._height,
+                aspectRatio: widget.width / widget.height,
                 child: FutureBuilder(
                   future: _picture,
                   builder: (context, snap) {
